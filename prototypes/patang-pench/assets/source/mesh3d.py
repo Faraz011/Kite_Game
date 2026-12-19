@@ -203,10 +203,20 @@ for n, (p, size) in K.items():
         detail(0.7); out[n] = paper(n, p, size)
 for n, src in (("fly_you", "flyer_you"), ("fly_rival", "flyer_rival")):
     if want(n):
-        detail(1.0); m, root = model("rooftop_person", JOBS[src]); ps = []
+        detail(1.0); m, root = model("rooftop_person", {**JOBS[src], "pose": "reel"}); ps = []
+        for t in (0.0, 0.25, 0.5, 0.75):  # ready, right hand high, left hand high, letting it run
+            m.animate(root, t); ps.append(tris(root))
+        out[n] = pack(n, ps, reach=0.6)
+for n, q in (("firki_you", {"wear": "shirt", "cloth": "#d81e78", "trim": "#ffe08a", "legs": "#3d4a78", "head": "cap", "hat": "#2f8fd0", "child": True, "skin": "#b5764a"}),
+             ("firki_rival", {"wear": "kurta", "cloth": "#e8743b", "trim": "#fff0d0", "legs": "#f3ead8", "head": "bun", "child": True, "skin": "#9c6038"})):
+    if want(n):  # the child who holds the charkhi
+        detail(0.9); m, root = model("rooftop_person", {**q, "pose": "firki"}); ps = []
         for t in (0.25, 0.75):
             m.animate(root, t); ps.append(tris(root))
         out[n] = pack(n, ps, reach=0.6)
+for n, c in (("reel_you", "#3a2a86"), ("reel_rival", "#00625f")):
+    if want(n):
+        detail(0.8); _, root = model("charkhi", {"string": c}); out[n] = pack(n, [tris(root)], reach=0.4, ground=None, dark=0.45)
 for i in range(6):
     n = f"crowd{i}"
     if want(n):

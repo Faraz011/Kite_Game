@@ -8,9 +8,19 @@ window.CONFIG = {
   seed: 1, // every gameplay random call reads a stream seeded from this (or ?seed= in the address)
   // Lever flight (kite-flight.md)
   spin_rate: { value: 200, min: 90, max: 360, step: 10 },        // deg/s on a fully slack line
-  surge_speed: { value: 12, min: 6, max: 20, step: 0.5 },        // m/s at full pull, taut
+  surge_speed: { value: 15, min: 6, max: 20, step: 0.5 },        // m/s at full pull, taut (the docs say 12: 15 darts)
   pull_grip: { value: 0.85, min: 0, max: 1, step: 0.05 },        // NOT in the docs: how far a pull acts on a slack line; 0 = kite-flight.md as written (the kite cannot climb)
-  response: { value: 0.22, min: 0.1, max: 1, step: 0.02 },       // velocity blend per 1/30 s tick
+  // Weight (NOT in the docs: added after the 3D view, "improve the dynamics of kite, thread")
+  nose_start: { value: 0.14, min: 0.02, max: 0.6, step: 0.02 },  // s for the nose to wind up into a spin
+  nose_stop: { value: 0.07, min: 0.01, max: 0.4, step: 0.01 },   // s for a pull to stop it; it swings on by about spin_rate x this
+  surge_time: { value: 0.16, min: 0.05, max: 0.6, step: 0.01 },  // s for a pull to build speed
+  glide_time: { value: 0.6,  min: 0.05, max: 1.5, step: 0.02 },  // s the kite glides on along its nose after a pull
+  side_time: { value: 0.2, min: 0.05, max: 0.8, step: 0.01 },    // s for sideways speed to die: longer carves wider turns
+  buffet: { value: 1.6, min: 0, max: 5, step: 0.1 },             // m/s of rocking in rough air, at base wind, fully loose
+  thumka_snap: { value: 6, min: 0, max: 10, step: 0.5 },         // m/s added at once by a thumka
+  stretch: { value: 1.6, min: 0, max: 4, step: 0.1 },            // m the line gives before it holds hard
+  stretch_back: { value: 0.4, min: 0.1, max: 1, step: 0.05 },    // share of that stretch taken back each tick
+  stretch_tug: { value: 2.2, min: 0, max: 8, step: 0.2 },        // m/s of tug back for each m of stretch
   thumka_burst: { value: 6, min: 0, max: 12, step: 0.5 },        // m/s along the nose for 0.3 s
   drift_factor: { value: 0.4, min: 0, max: 0.5, step: 0.02 },    // downwind m/s per m/s of wind
   lift_factor: { value: 0.6, min: 0, max: 1, step: 0.05 },       // lift per m/s of wind, taut
@@ -23,6 +33,9 @@ window.CONFIG = {
   floor_push: { value: 0.8, min: 0, max: 3, step: 0.1 },         // m/s of lift for each m below it (plus 3 m)
   free_drift: { value: 0.9, min: 0, max: 1.5, step: 0.1 },       // share of the wind speed a cut kite sails off at
   free_sink: { value: 1.4, min: 0, max: 6, step: 0.2 },          // m/s a cut kite sinks
+  leaf_rate: { value: 2.6, min: 0.5, max: 6, step: 0.1 },        // how fast a cut kite swings side to side (radians/s)
+  leaf_swing: { value: 75, min: 0, max: 180, step: 5 },          // how far it swings
+  recoil: { value: 20, min: 0, max: 50, step: 1 },               // m/s the two cut ends whip back at
   bot_rest: { value: 45, min: 10, max: 80, step: 5 },            // the rival starts a new pull only below this strain
   // Lever (charkhi-lever-input.md)
   pull_floor: { value: 0.2, min: 0, max: 0.5, step: 0.05 },      // pull at the first step of khench
@@ -38,7 +51,9 @@ window.CONFIG = {
   belly_share: { value: 0.03, min: 0, max: 0.2, step: 0.01 },    //   this share of the distance to the kite
   gather_rate: { value: 14, min: 0, max: 30, step: 1 },          // m/s of loose line gathered in by hand
   loosen_time: { value: 0.35, min: 0.1, max: 1, step: 0.05 },    // s from letting go to a fully loose line
-  thread_lift: { value: 0.65, min: 0, max: 0.9, step: 0.05 },     // how high the wind holds the thread, as a share of a straight line
+  thread_lift: { value: 0.75, min: 0, max: 0.9, step: 0.05 },     // how high the wind holds the thread, as a share of a straight line
+  thread_wind: { value: 0.8, min: 0, max: 3, step: 0.1 },        // how hard the wind leans on loose thread
+  thread_weight: { value: 5, min: 0, max: 12, step: 0.5 },       // m/s2 pulling loose thread down
   launch_line: { value: 35, min: 10, max: 60, step: 5 },         // m of line at the start of a round (the docs say 20)
   strain_rate: { value: 20, min: 10, max: 40, step: 1 },         // strain/s at full pull, base wind
   hold_recover: { value: 10, min: 0, max: 30, step: 1 },         // strain/s

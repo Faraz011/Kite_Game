@@ -7,7 +7,7 @@
 // Models: assets/meshes.js, baked from Blender. The panels and words are still drawn on the 2D canvas on top.
 'use strict';
 window.V3 = (() => {
-  const off = { on: false, can: false, draw() {}, over() {}, fit() {}, burst() {}, hide() {} };
+  const off = { on: false, can: false, draw() {}, over() {}, fit() {}, burst() {}, hide() {}, event() {}, still() {} };
   if (!window.THREE || !window.MESH || params.get('view') === '2d') return off;
   const T = THREE, canvas3 = document.createElement('canvas');
   let gl;
@@ -16,7 +16,7 @@ window.V3 = (() => {
   gl.toneMapping = T.NeutralToneMapping; gl.shadowMap.enabled = !CHEAP; gl.shadowMap.type = T.PCFShadowMap; gl.shadowMap.autoUpdate = false;
   const scene3 = new T.Scene(), eye = new T.PerspectiveCamera(62, 16 / 9, 0.2, 900);
   const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), C = c => new T.Color(c);
-  const FLOOR = -1.32, WS = 0.55, time = { value: 0 }, lamps = { value: 0 };
+  const FLOOR = -1.32, WS = 0.55, time = { value: 0 }, air = { value: 1 }, lamps = { value: 0 };
   let frames = 0, busy = true;
   // Quality steps: 0 full, 1 no glow and fewer pixels, 2 no shadows, 3 fewer pixels still; ?quality= picks one. index.html steps down when frames run late.
   const chip = (() => { const g = gl.getContext(), x = g.getExtension('WEBGL_debug_renderer_info'); return x ? String(g.getParameter(x.UNMASKED_RENDERER_WEBGL)) : ''; })();
@@ -42,11 +42,11 @@ window.V3 = (() => {
     g.setIndex(new T.BufferAttribute(new (m.wide ? Uint32Array : Uint16Array)(bytes(m.i).buffer), 1)); return g;
   }
   const DECODE = 'diffuseColor.rgb*=pow(max(vColor.rgb,0.),vec3(2.2));'; // the baked colours are stored the way a screen shows them
-  function bend(s, poses, lit) {
-    s.uniforms.uT = time; s.uniforms.uLamps = lamps;
-    const move = poses === 3 ? 'float q=.5+.5*sin(uT*(7.+who.x)+who.x*9.); vec3 up=mix(pose1,pose2,q); transformed=mix(position,up,who.y); transformed.y+=abs(sin(uT*(5.+who.x)+who.x*7.))*.16*who.y; transformed.x+=sin(uT*1.6+who.x*9.)*.03*position.y;'
+  function bend(s, poses, lit, arm) {
+    s.uniforms.uT = time; s.uniforms.uLamps = lamps; if (arm) s.uniforms.uArm = arm;
+    const move = poses === 4 ? 'transformed=position*uArm.x+pose1*uArm.y+pose2*uArm.z+pose3*uArm.w;' : poses === 3 ? 'float q=.5+.5*sin(uT*(7.+who.x)+who.x*9.); vec3 up=mix(pose1,pose2,q); transformed=mix(position,up,who.y); transformed.y+=abs(sin(uT*(5.+who.x)+who.x*7.))*.16*who.y; transformed.x+=sin(uT*1.6+who.x*9.)*.03*position.y;'
       : poses === 2 ? 'transformed=mix(position,pose1,.5-.5*sin(uT*5.+who.x));' : '';
-    s.vertexShader = 'uniform float uT; attribute float flag; varying float vFlag; varying vec3 vHome;\n' + (poses > 1 ? 'attribute vec3 pose1; attribute vec2 who;\n' : '') + (poses > 2 ? 'attribute vec3 pose2;\n' : '')
+    s.vertexShader = 'uniform float uT; attribute float flag; varying float vFlag; varying vec3 vHome;\n' + (poses > 1 ? 'attribute vec3 pose1; attribute vec2 who;\n' : '') + (poses > 2 ? 'attribute vec3 pose2;\n' : '') + (poses > 3 ? 'attribute vec3 pose3; uniform vec4 uArm;\n' : '')
       + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         vFlag=flag; ${move}
         vec4 home=vec4(transformed,1.);
@@ -59,11 +59,11 @@ window.V3 = (() => {
       .replace('#include <emissivemap_fragment>', 'float lit=fract(sin(dot(floor(vHome/vec3(1.7,3.2,4.)),vec3(12.99,78.23,37.7)))*43758.5); totalEmissiveRadiance+=vFlag*uLamps*step(.32,lit)*vec3(1.,.52,.18)*(1.1+lit*1.6);');
   }
   // One material for everything baked: its colours are in the mesh. Windows glow at night; people blend between poses.
-  function solid(poses = 0, rough = 0.82) {
+  function solid(poses = 0, rough = 0.82, arm = null) {
     const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: rough, metalness: 0 });
-    m.onBeforeCompile = s => bend(s, poses, true); m.customProgramCacheKey = () => 'solid' + poses; return m;
+    m.onBeforeCompile = s => bend(s, poses, true, arm); m.customProgramCacheKey = () => 'solid' + poses; return m;
   }
-  const depthOf = poses => { const m = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }); m.onBeforeCompile = s => bend(s, poses, false); m.customProgramCacheKey = () => 'depth' + poses; return m; };
+  const depthOf = (poses, arm) => { const m = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }); m.onBeforeCompile = s => bend(s, poses, false, arm); m.customProgramCacheKey = () => 'depth' + poses; return m; };
   const G = {}; for (const [n, m] of Object.entries(MESH)) G[n] = geometry(m.sticks || m);
   const at = new T.Object3D();
   function many(name, list, poses = 0, shadow = true) { // list: [x, y, z, turn, scale, height scale]
@@ -109,11 +109,29 @@ window.V3 = (() => {
     const t = new T.Mesh(G.terrace, solid(0, 0.7)); t.position.y = FLOOR; t.castShadow = t.receiveShadow = true; scene3.add(t);
     const ground = new T.Mesh(new T.PlaneGeometry(1400, 1400), new T.MeshStandardMaterial({ color: '#8d6f5c', roughness: 1 })); ground.rotation.x = -Math.PI / 2; ground.position.y = -13; scene3.add(ground);
   })();
-  const FACE = [Math.PI, RT], FLY = ['fly_you', 'fly_rival'], HAND = FLY.map((n, i) => { const f = foot(i ? rivalHand : V(), FACE[i]); many(n, [[...f, FACE[i], 1]], 2); return V(...f); });
-  function inHand(i, o, spool) { // where the string leaves the flyer, in step with the moving arm
-    const s = Math.sin(time.value * 5 + hash(FLY[i].length) * 1.7), r = FACE[i], x = spool ? 0 : 0.34, z = spool ? 0.46 : 0.4;
-    return o.set(HAND[i].x + x * Math.cos(r) + z * Math.sin(r), HAND[i].y + (spool ? 1.05 : 1.32 + 0.24 * s), HAND[i].z - x * Math.sin(r) + z * Math.cos(r));
+  // The flyers work the string for real: hand over hand on a pull, open hands when the line runs, and a child holds the charkhi.
+  const FACE = [Math.PI, RT];
+  const GRIPS = [[[0.44, -0.42, 1.62], [-0.22, -0.50, 1.18], 0, 0], [[0.42, -0.42, 2.10], [-0.60, -0.12, 0.98], -8, 9], [[0.62, -0.10, 0.98], [-0.40, -0.42, 2.08], -8, -9], [[0.44, -0.52, 1.98], [-0.36, -0.52, 1.88], 9, 0]] // the same numbers as rooftop_person.py, pose "reel"
+    .map(([r, l, lean, twist]) => [r, l].map(([x, y, z]) => { const a = lean * SIM.RAD, b = twist * SIM.RAD, Y = y * Math.cos(a) - z * Math.sin(a), Z = y * Math.sin(a) + z * Math.cos(a); return V(x * Math.cos(b) - Y * Math.sin(b), Z, -(x * Math.sin(b) + Y * Math.cos(b))); }));
+  const flyers = ['fly_you', 'fly_rival'].map((n, i) => {
+    const h = i ? rivalHand : V(), f = foot(h, FACE[i]), arm = { value: new T.Vector4(1, 0, 0, 0) }, m = new T.Mesh(G[n], solid(4, 0.82, arm)); m.customDepthMaterial = depthOf(4, arm); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.position.set(...f); m.rotation.order = 'YXZ'; scene3.add(m);
+    const side = i ? 1 : 1, hx = f[0] + 1.22 * side, hz = f[2] - 0.22, turn = Math.atan2(h.x - hx, h.z - hz); many(i ? 'firki_rival' : 'firki_you', [[hx, f[1], hz, turn, 1.12]], 2); // the child with the charkhi
+    const reel = new T.Mesh(G[i ? 'reel_rival' : 'reel_you'], solid(0, 0.5)); reel.castShadow = true; reel.scale.setScalar(0.47); reel.rotation.order = 'YXZ'; reel.position.set(hx + Math.sin(turn) * 0.43, f[1] + 0.93, hz + Math.cos(turn) * 0.43); reel.rotation.y = turn; scene3.add(reel);
+    return { m, arm, reel, ph: i * 2, run: 0, haul: 0, jerk: 0, hi: V(), lo: V(), was: 0, v: 0, turn: FACE[i] };
+  });
+  const r2 = V(), l2 = V();
+  function stepFlyer(i, dt, speed, pull, kite, roll) { // speed: line in (-) or out (+), m/s
+    const F = flyers[i], s = (a, b, r) => a + (b - a) * (1 - Math.exp(-dt * r)), haul = SIM.clamp(-speed / 2.5, 0, 1), run = SIM.clamp(speed / 2, 0, 1), t = time.value;
+    F.haul = s(F.haul, haul, 14); F.run = s(F.run, run, 10); F.jerk = Math.max(0, F.jerk - dt * 5); F.ph += dt * (1.5 + Math.max(0, -speed) * 1.75);
+    const x = Math.sin(F.ph), j = F.jerk * F.jerk, sh = 0.06 * Math.sin(t * 9 + i) * (pull + 0.3), w1 = Math.max(0, x) * F.haul * (1 - j), w2 = Math.max(0, -x) * F.haul * (1 - j) + j, w3 = F.run * (1 - j) * (0.88 + 0.12 * Math.sin(t * 17)) + Math.max(0, sh);
+    const all = Math.max(1, w1 + w2 + w3); F.arm.value.set(Math.max(0, 1 - (w1 + w2 + w3) / all), w1 / all, w2 / all, w3 / all);
+    const want = Math.atan2(kite.x - F.m.position.x, kite.z - F.m.position.z), off = Math.atan2(Math.sin(want - FACE[i]), Math.cos(want - FACE[i])); F.turn = s(F.turn, FACE[i] + SIM.clamp(off, -0.8, 0.8), 3);
+    F.m.rotation.set(-0.1 * pull - 0.1 * j + 0.05 * F.run, F.turn, 0.02 * Math.sin(t * 1.3 + i)); F.m.updateMatrixWorld(); F.reel.rotation.x = roll;
+    r2.set(0, 0, 0); l2.set(0, 0, 0); const w = F.arm.value; [w.x, w.y, w.z, w.w].forEach((q, n) => { r2.addScaledVector(GRIPS[n][0], q); l2.addScaledVector(GRIPS[n][1], q); });
+    const u = SIM.clamp((r2.y - l2.y) / 0.3 + 0.5, 0, 1); F.hi.lerpVectors(l2, r2, u); F.lo.lerpVectors(r2, l2, u); F.hi.applyMatrix4(F.m.matrixWorld); F.lo.applyMatrix4(F.m.matrixWorld);
+    if (dt > 0) F.v = SIM.clamp((F.hi.y - F.was) / dt, -6, 6); F.was = F.hi.y;
   }
+  const reelTop = (i, o) => o.copy(flyers[i].reel.position).setY(flyers[i].reel.position.y + 0.18);
 
   // ---- Light and sky ----------------------------------------------------------------------------------------
   const DAY = {
@@ -207,17 +225,36 @@ window.V3 = (() => {
     };
     m.customProgramCacheKey = () => 'flex' + cloth3; return m;
   }
-  function strip(w0, w1, len, n) {
-    const p = [], ix = []; for (let i = 0; i <= n; i++) { const f = i / n, w = w0 + (w1 - w0) * f; p.push(-w, -len * f, 0, w, -len * f, 0); if (i < n) { const q = i * 2; ix.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); } }
-    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setIndex(ix); g.computeVertexNormals(); return g;
-  }
-  function ribbon(color, u, len, w1, side) {
-    const m = new T.MeshStandardMaterial({ color, roughness: 0.6, side: T.DoubleSide, emissive: color, emissiveIntensity: 0.25 });
-    m.onBeforeCompile = s => {
-      Object.assign(s.uniforms, u, { uSide: { value: side } });
-      s.vertexShader = 'uniform float uPh,uRip,uSide,uTrail;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n float q=-position.y; transformed.x+=uSide*q*.32+sin(uPh*.8-q*5.+uSide)*.17*q+uTrail*q*q*.5; transformed.z+=sin(uPh*.7-q*4.)*.16*q;');
-    };
-    m.customProgramCacheKey = () => 'ribbon'; return new T.Mesh(strip(0.035, w1, len, 14), m);
+  // A paper tail: a chain of points hung from the kite that the wind and the kite's own flight drag about.
+  const TN = 13, tw = V(), td = V(), tn = V(), tc = V();
+  class Tail {
+    constructor(color, x, y, len, w0, w1) {
+      Object.assign(this, { x, y, len, w0, w1, p: [], o: [], live: false, ph: x * 7 + len }); for (let i = 0; i < TN; i++) { this.p.push(V()); this.o.push(V()); }
+      const g = this.g = new T.BufferGeometry(), ix = []; for (let i = 0; i < TN - 1; i++) { const q = i * 2; ix.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
+      for (const n of ['position', 'normal']) g.setAttribute(n, new T.BufferAttribute(new Float32Array(TN * 6), 3).setUsage(T.DynamicDrawUsage)); g.setIndex(ix);
+      this.m = new T.Mesh(g, new T.MeshStandardMaterial({ color, roughness: 0.6, side: T.DoubleSide, emissive: color, emissiveIntensity: 0.28 })); this.m.frustumCulled = false; scene3.add(this.m);
+    }
+    step(kite, dt, wind, t) {
+      const P = this.p, O = this.o, s = kite.scale.x, seg = this.len * s / (TN - 1); tw.set(this.x, this.y, 0).applyMatrix4(kite.matrixWorld);
+      if (!this.live || tw.distanceToSquared(P[0]) > 40) { this.live = true; for (let i = 0; i < TN; i++) { P[i].copy(tw); P[i].y -= seg * i; P[i].x += seg * i * 0.3; O[i].copy(P[i]); } }
+      const n = Math.min(6, Math.max(1, Math.ceil(dt * 90))), h = dt / n; td.copy(P[0]);
+      if (h > 0) for (let k = 1; k <= n; k++) {
+        O[0].copy(P[0]); P[0].lerpVectors(td, tw, k / n);
+        for (let i = 1; i < TN; i++) {
+          const p = P[i], o = O[i], f = i / TN, b = Math.sin(t * 7.5 - i * 0.8 + this.ph) * (1 + wind * 0.25), q = 1 - Math.exp(-h * 3.2);
+          const vx = (p.x - o.x) / h, vy = (p.y - o.y) / h, vz = (p.z - o.z) / h; o.copy(p);
+          p.x += (vx + (wind * 0.5 - vx) * q) * h; p.y += (vy + (b * 1.9 * f + 0.4 - vy) * q - 6.5 * h) * h; p.z += (vz + (b * 1.5 - 0.6 - vz) * q) * h;
+        }
+        for (let c = 0; c < 4; c++) for (let i = 1; i < TN; i++) { const a = P[i - 1], p = P[i], dx = p.x - a.x, dy = p.y - a.y, dz = p.z - a.z, d = Math.hypot(dx, dy, dz) || 1e-6, e = (d - seg) / d, wa = i === 1 ? 0 : 0.35; a.x += dx * e * wa; a.y += dy * e * wa; a.z += dz * e * wa; p.x -= dx * e * (1 - wa); p.y -= dy * e * (1 - wa); p.z -= dz * e * (1 - wa); }
+      }
+      const A = this.g.attributes.position, B = this.g.attributes.normal;
+      for (let i = 0; i < TN; i++) {
+        td.subVectors(P[Math.min(TN - 1, i + 1)], P[Math.max(0, i - 1)]).normalize(); tc.subVectors(eye.position, P[i]).normalize(); tn.crossVectors(td, tc).normalize(); tc.crossVectors(tn, td);
+        const a = Math.sin(t * 3 - i * 0.55 + this.ph) * 0.95, c = Math.cos(a), q = Math.sin(a), f = i / (TN - 1), w = (this.w0 + (this.w1 - this.w0) * f) * s, x = tn.x * c + tc.x * q, y = tn.y * c + tc.y * q, z = tn.z * c + tc.z * q, p = P[i];
+        A.setXYZ(i * 2, p.x - x * w, p.y - y * w, p.z - z * w); A.setXYZ(i * 2 + 1, p.x + x * w, p.y + y * w, p.z + z * w); for (const k of [0, 1]) B.setXYZ(i * 2 + k, tc.x * c - tn.x * q, tc.y * c - tn.y * q, tc.z * c - tn.z * q);
+      }
+      A.needsUpdate = B.needsUpdate = true;
+    }
   }
   function dot() {
     if (dot.t) return dot.t; const c = surface(64, 64), x = c.getContext('2d'), r = x.createRadialGradient(32, 32, 0, 32, 32, 32);
@@ -225,20 +262,21 @@ window.V3 = (() => {
   }
   const shineOf = (color, size) => { const s = new T.Sprite(new T.SpriteMaterial({ map: dot(), color, blending: T.AdditiveBlending, depthWrite: false, fog: false })); s.scale.setScalar(size); return s; };
   const kites = ['kite_you', 'kite_rival'].map((n, i) => {
-    const m = MESH[n], map = paper(m), u = { uBow: { value: 0.2 }, uRip: { value: 0.3 }, uPh: { value: 0 }, uTrail: { value: 0 } }, g = new T.Group();
+    const m = MESH[n], map = paper(m), u = { uBow: { value: 0.2 }, uRip: { value: 0.3 }, uPh: { value: 0 } }, g = new T.Group();
     const sail = new T.Mesh(sailGeometry(m, 10), flexing(new T.MeshStandardMaterial({ map, roughness: 0.55, side: T.DoubleSide, emissive: '#ffffff', emissiveMap: map, emissiveIntensity: 0.3 }), u, true));
     const sticks = new T.Mesh(G[n], flexing(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }), u, false)); sail.frustumCulled = sticks.frustumCulled = false; g.add(sail, sticks);
-    const tails = i ? [ribbon('#d81e78', u, 1.5, 0.1, -1), ribbon('#0a8f8a', u, 1.5, 0.1, 1)] : [ribbon('#3a2a86', u, 0.95, 0.26, 0), ribbon('#f7a400', u, 1.7, 0.05, 0.4)];
-    for (const t of tails) { t.position.y = m.foot + 0.05; t.frustumCulled = false; g.add(t); }
+    const tails = i ? [new Tail('#d81e78', -0.14, m.foot + 0.06, 1.9, 0.035, 0.1), new Tail('#0a8f8a', 0.14, m.foot + 0.06, 1.9, 0.035, 0.1)] : [new Tail('#3a2a86', 0, m.foot + 0.06, 1.5, 0.05, 0.2), new Tail('#f7a400', 0.03, m.foot + 0.06, 2.3, 0.03, 0.055)];
     const halo = shineOf(i ? '#4fe0d8' : '#ffc050', 6); g.add(halo); scene3.add(g);
-    return { g, sail, u, halo, pos: V(), gone: false };
+    return { g, sail, u, halo, tails, pos: V(), knot: V(), gone: false };
   });
-  const a = V(), b = V(), n1 = V(), f1 = V(), r1 = V(), cam1 = V(), M4 = new T.Matrix4();
-  function pose(o, x, y, hd, size, roll) { // nose along the heading, belly to you and to the hand
+  const a = V(), b = V(), n1 = V(), f1 = V(), r1 = V(), cam1 = V(), M4 = new T.Matrix4(), Q1 = new T.Quaternion();
+  function pose(o, x, y, hd, size, roll, pitch = 0, hand = null) { // nose along the heading, belly to you and to the hand
     bowl(x, y, o.position); const c = Math.cos(hd * SIM.RAD), s = Math.sin(hd * SIM.RAD); bowl(x + c * 0.6, y + s * 0.6, a); bowl(x - c * 0.6, y - s * 0.6, b); n1.subVectors(a, b).normalize();
-    cam1.subVectors(eye.position, o.position).normalize(); n1.addScaledVector(cam1, -0.6 * n1.dot(cam1)).normalize();
-    f1.copy(cam1).multiplyScalar(0.75); f1.y -= 0.22; f1.addScaledVector(n1, -f1.dot(n1)).normalize(); r1.crossVectors(n1, f1); M4.makeBasis(r1, n1, f1); o.quaternion.setFromRotationMatrix(M4); if (roll) o.rotateY(roll);
-    o.scale.setScalar(size);
+    cam1.subVectors(eye.position, o.position).normalize(); n1.addScaledVector(cam1, -0.8 * n1.dot(cam1)).normalize();
+    f1.copy(cam1).multiplyScalar(hand ? 0.5 : 0.75); if (hand) f1.addScaledVector(a.subVectors(hand, o.position).normalize(), 0.38); f1.y -= 0.22; f1.addScaledVector(n1, -f1.dot(n1)).normalize(); r1.crossVectors(n1, f1); M4.makeBasis(r1, n1, f1); o.quaternion.setFromRotationMatrix(M4); if (roll) o.rotateY(roll); if (pitch) o.rotateX(pitch);
+    f1.copy(cam1).addScaledVector(n1, -cam1.dot(n1)).normalize(); r1.crossVectors(n1, f1); Q1.setFromRotationMatrix(M4.makeBasis(r1, n1, f1)); // however it tilts, enough of its face stays towards you to read the nose
+    for (let i = 0; i < 4 && a.set(0, 0, 1).applyQuaternion(o.quaternion).dot(cam1) < 0.66; i++) o.quaternion.slerp(Q1, 0.35);
+    o.scale.setScalar(size); o.updateMatrixWorld();
   }
   const sized = p => SIM.clamp(p.distanceTo(eye.position) * 0.123 * Math.tan(eye.fov * SIM.RAD / 2), 1.5, 5.2) * (W > H ? 1 : 0.72); // never too small to read
 
@@ -275,22 +313,52 @@ window.V3 = (() => {
       this.g.setDrawRange(0, (n - 1) * 6); this.p.needsUpdate = this.d.needsUpdate = this.l.needsUpdate = true;
     }
   }
-  const lines = [0, 1].map(i => { const t = new Thread(96); t.u.uCol.value.set(SKIN[i].string); t.u.uOwn.value.set(SKIN[i].main); return t; }), torn = [0, 1, 2, 3].map(() => new Thread(64));
+  const lines = [0, 1].map(i => { const t = new Thread(150); t.u.uCol.value.set(SKIN[i].string); t.u.uOwn.value.set(SKIN[i].main); return t; }), torn = [0, 1, 2, 3].map(() => new Thread(130));
   const trails = [0, 1].map(i => { const t = new Thread(40); t.u.uCol.value.set(SKIN[i].main); t.u.uFade.value = 1; t.u.uPx.value = 13; t.u.uA.value = 0.5; return t; });
-  const pool = Array.from({ length: 160 }, () => V());
+  const bridles = [0, 1].map(i => { const t = new Thread(3); t.u.uCol.value.set(SKIN[i].string); t.u.uPx.value = 1.6; return t; });
+  // A real wave on each string: what the hand, the kite, the wind or the other string does to it runs along the thread,
+  // fast when it is taut and slow when it is loose, bounces at the ends and dies away. a: across the sky, b: in depth.
+  const WN = 72;
+  class Wave {
+    constructor() { for (const k of ['a', 'b', 'va', 'vb']) this[k] = new Float32Array(WN); }
+    still() { for (const k of ['a', 'b', 'va', 'vb']) this[k].fill(0); }
+    pluck(u, power, wide = 3) { const c = u * (WN - 1); for (let i = 1; i < WN - 1; i++) { const d = (i - c) / wide, g = power * Math.exp(-d * d); this.va[i] += g; this.vb[i] += g * 0.45; } }
+    at(q, u) { const x = SIM.clamp(u, 0, 1) * (WN - 1), i = Math.min(WN - 2, Math.floor(x)); return q[i] + (q[i + 1] - q[i]) * (x - i); }
+    step(dt, taut, hand, rough, buzz, hit, saw, push) { // hit: where along the string the other one lies, or -1
+      const n = Math.min(14, Math.max(1, Math.ceil(dt * 130))), h = dt / n, c = 20 + 82 * taut, k = c * c, d = Math.exp(-h * (1.7 + 3.6 * (1 - taut))), { a, b, va, vb } = this, H = hit < 0 ? -1 : SIM.clamp(Math.round(hit * (WN - 1)), 3, WN - 4), t = time.value;
+      for (let s = 0; s < n; s++) {
+        a[0] += (hand - a[0]) * Math.min(1, h * 30);
+        if (H > 0) { va[H] += (fx() - 0.5) * saw * 150 * h; vb[H] += ((push - b[H]) * 900 - vb[H] * 30) * h; a[H] *= 1 - 5 * h; }
+        if (buzz > 0) { const j = 3 + Math.floor(fx() * (WN - 6)); va[j] += (fx() - 0.5) * buzz * 26; }
+        for (let i = 1; i < WN - 1; i++) { const f = i / WN, w = rough * Math.sin(t * 2.3 + f * 7) * Math.sin(t * 1.1 - f * 11); va[i] = (va[i] + ((a[i - 1] + a[i + 1] - 2 * a[i]) * k + w) * h) * d; vb[i] = (vb[i] + ((b[i - 1] + b[i + 1] - 2 * b[i]) * k + w * 0.6) * h) * d; }
+        for (let i = 1; i < WN - 1; i++) { a[i] = SIM.clamp(a[i] + va[i] * h, -2.2, 2.2); b[i] = SIM.clamp(b[i] + vb[i] * h, -2.2, 2.2); }
+      }
+    }
+  }
+  const waves = [new Wave(), new Wave()];
+  function along(pts, hit) { // how far up the string a point of the sky lies, 0 to 1
+    let best = 1e9, u = 0; for (let i = 0; i < pts.length - 1; i++) { const p = pts[i], q = pts[i + 1], dx = q.x - p.x, dy = q.y - p.y, f = SIM.clamp(((hit.x - p.x) * dx + (hit.y - p.y) * dy) / (dx * dx + dy * dy || 1), 0, 1), d = Math.hypot(p.x + dx * f - hit.x, p.y + dy * f - hit.y); if (d < best) { best = d; u = (i + f) / (pts.length - 1); } } return u;
+  }
+  /** What just happened in the rules, as a shock in the string. */
+  function event(e) {
+    const w = waves[e.id], f = flyers[e.id], calm = CALM ? 0.25 : 1; if (e.type === 'pench') { for (const i of [0, 1]) { const k = state.R.kites[i], c = state.R.pench.crossings[0]; if (c) waves[i].pluck(along(k.pts, c), 16 * calm * (i ? -1 : 1), 2.5); } return; } if (!w) return;
+    if (e.type === 'thumka') { w.pluck(0.05, 46 * calm, 3.5); f.jerk = 1; } if (e.type === 'pull') { w.pluck(0.05, 20 * calm, 3); f.jerk = Math.max(f.jerk, 0.5); }
+    if (e.type === 'tug') w.pluck(0.93, -34 * e.power * calm, 4); if (e.type === 'flip') w.pluck(0.95, 18 * calm, 3);
+  }
+  const still = () => { for (const w of waves) w.still(); for (const k of kites) for (const t of k.tails) t.live = false; };
+  const pool = Array.from({ length: 200 }, () => V());
   function ropeTo(pts, hit, k, start) { // a smooth curve through the rule's points, trembling, in the bowl
-    const n = pts.length, q = 7, X = p => lerp(p.px, p.x, blend), Y = p => lerp(p.py, p.y, blend), c = k ? cloth[k.id] : null, t = state.clock, out = []; let m = 0;
-    const tw = c && !CALM ? c.twang * 0.8 : 0, buzz = k && !CALM ? SIM.clamp((k.strain - 45) / 55, 0, 1) * 0.2 : 0, saw = hit && k && !CALM ? 0.2 + Math.min(0.5, k.slide * 0.035) : 0, held = start !== undefined;
-    if (held) out.push(inHand(start, pool[m++], true), inHand(start, pool[m++], false));
+    const n = pts.length, q = 6, X = p => lerp(p.px, p.x, blend), Y = p => lerp(p.py, p.y, blend), wave = k ? waves[k.id] : null, out = [], held = start !== undefined; let m = 0;
+    if (held) out.push(reelTop(start, pool[m++]), pool[m++].copy(flyers[start].lo), pool[m++].copy(flyers[start].hi));
     for (let i = 0; i < n - 1; i++) {
       const A = pts[Math.max(0, i - 1)], B = pts[i], D = pts[i + 1], E = pts[Math.min(n - 1, i + 2)], dx = X(D) - X(B), dy = Y(D) - Y(B), l = Math.hypot(dx, dy) || 1;
       for (let j = i || held ? 1 : 0; j <= q; j++) {
         const s = j / q, s2 = s * s, s3 = s2 * s, f = (o, p, r, e) => 0.5 * (2 * p + (r - o) * s + (2 * o - 5 * p + 4 * r - e) * s2 + (3 * p - o - 3 * r + e) * s3);
-        const x = f(X(A), X(B), X(D), X(E)), y = f(Y(A), Y(B), Y(D), Y(E)), u = (i + s) / (n - 1), pin = Math.sin(u * Math.PI);
-        let o = pin * (tw * Math.sin(u * 14 - t * 42) + buzz * Math.sin(u * 40 + t * 130)); if (saw) { const h = Math.hypot(x - hit.x, y - hit.y); o += saw * Math.exp(-h / 8) * Math.sin(h * 1.3 - t * 95); }
-        const p = bowl(x - dy / l * o, y + dx / l * o, pool[m++]); if (held && u < 0.16) { const w = 1 - u / 0.16; p.lerp(out[1], w * w); } out.push(p);
+        const x = f(X(A), X(B), X(D), X(E)), y = f(Y(A), Y(B), Y(D), Y(E)), u = (i + s) / (n - 1), o = wave ? wave.at(wave.a, u) : 0;
+        const p = bowl(x - dy / l * o, y + dx / l * o, pool[m++]); if (wave) p.z += wave.at(wave.b, u); if (held && u < 0.16) { const w = 1 - u / 0.16; p.lerp(out[2], w * w); } out.push(p);
       }
     }
+    if (held) { const K = kites[start].knot, e = out[out.length - 1], dx = K.x - e.x, dy = K.y - e.y, dz = K.z - e.z, N = out.length; for (let i = Math.floor(N * 0.84); i < N; i++) { const f = ((i / (N - 1)) - 0.84) / 0.16, w = f > 0 ? f * f : 0; out[i].x += dx * w; out[i].y += dy * w; out[i].z += dz * w; } } // into the bridle, not into the paper
     return out;
   }
 
@@ -305,9 +373,9 @@ window.V3 = (() => {
     const w = wire.geometry.attributes.position.array, count = LOW ? 24 : 48; let q = 0;
     if ((cutIn -= dt) < 0) { cutIn = 6 + fx() * 6; const o = others[Math.floor(fx() * count)]; if (!o.cut) o.cut = 0.01; }
     others.forEach((o, i) => {
-      const u = t * o.v + o.ph, live = i < count; if (o.cut && (o.cut += dt) > 7) o.cut = 0;
-      const c = o.cut, x = o.x + Math.sin(u) * 4 + Math.sin(u * 2.3) * 1.4 + c * c * 1.1, y = o.y + Math.sin(u * 1.7 + 1) * 3 - c * c * 0.25, z = o.z + Math.cos(u * 0.8) * 2;
-      at.position.set(x, y, z); at.rotation.set(0.35, Math.sin(u * 1.3) * 0.5, c ? c * 2.5 : Math.cos(u) * 0.8 + Math.cos(u * 2.3) * 0.3); at.scale.setScalar(live ? o.s : 0.0001); at.updateMatrix(); sky3[i % 3].setMatrixAt(Math.floor(i / 3), at.matrix);
+      const u0 = t * o.v + o.ph, u = u0 + 0.55 * Math.sin(u0 * 1.3), live = i < count; if (o.cut && (o.cut += dt) > 7) o.cut = 0;
+      const c = o.cut, x = o.x + Math.sin(u) * 5 + Math.sin(u * 2.3) * 2.2 + c * c * 1.1 + (c ? Math.sin(c * 2.6) * 2 : 0), y = o.y + Math.sin(u * 1.7 + 1) * 3.6 + Math.sin(u * 3.1) * 1.3 - c * c * 0.25, nose = Math.atan2(Math.cos(u * 1.7 + 1) * 6.1 + Math.cos(u * 3.1) * 4, Math.cos(u) * 5 + Math.cos(u * 2.3) * 5) - Math.PI / 2, z = o.z + Math.cos(u * 0.8) * 2;
+      at.position.set(x, y, z); at.rotation.set(0.35, Math.sin(u * 1.3) * 0.5, c ? Math.sin(c * 2.6) * 1.1 + c * 0.5 : nose); at.scale.setScalar(live ? o.s : 0.0001); at.updateMatrix(); sky3[i % 3].setMatrixAt(Math.floor(i / 3), at.matrix);
       let lx = x, ly = y, lz = z;
       for (let j = 1; j <= SEG; j++) {
         const f = j / SEG; let nx = x, ny = y, nz = z;
@@ -336,7 +404,9 @@ window.V3 = (() => {
   (() => { // paper flags along both sides of your terrace
     const p = [], c = [], k = C('#fff'), cols = ['#f7a400', '#d81e78', '#0a8f8a', '#fff0d0', '#3a2a86', '#e4553a'];
     garland.forEach(([x, y, z, i]) => { if (i === 26) return; k.set(cols[i % 6]); p.push(x, y, z, x, y - 0.04, z + 0.36, x, y - 0.46, z + 0.18); for (let j = 0; j < 3; j++) c.push(k.r, k.g, k.b); });
-    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('color', new T.Float32BufferAttribute(c, 3)); scene3.add(new T.Mesh(g, flagMat));
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('color', new T.Float32BufferAttribute(c, 3)); g.setAttribute('tip', new T.Float32BufferAttribute(p.filter((_, i) => i % 9 < 3).flatMap(() => [0, 0, 1]).slice(0, p.length / 3), 1));
+    flagMat.onBeforeCompile = s => { s.uniforms.uT = time; s.uniforms.uAir = air; s.vertexShader = 'uniform float uT,uAir; attribute float tip;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed.x+=tip*uAir*(.16+.16*sin(uT*(5.+uAir*3.)-position.z*2.2)); transformed.y+=tip*uAir*(.07+.09*sin(uT*9.+position.z*3.7)); transformed.x+=sin(uT*2.1+position.z*.9)*.03*uAir;'); };
+    scene3.add(new T.Mesh(g, flagMat));
   })();
   function lanternShape() { // a paper drum, brightest at its middle where the candle is
     const g = new T.CylinderGeometry(0.24, 0.24, 0.95, 8, 6), p = g.attributes.position, c = []; for (let i = 0; i < p.count; i++) { const f = Math.abs(p.getY(i)) / 0.475, r = 1 + 0.5 * (1 - f * f); p.setX(i, p.getX(i) * r); p.setZ(i, p.getZ(i) * r); c.push(2.3 - f * 1.5, 1.15 - f * 1.0, 0.32 - f * 0.29); }
@@ -398,18 +468,19 @@ window.V3 = (() => {
   }
 
   // ---- The camera: your own eyes, behind your flyer ------------------------------------------------------------------------
-  const look = { yaw: 0.2, pitch: 0.3, fov: 62, lean: 0, set: false }, aim = V();
+  const look = { yaw: 0.2, pitch: 0.3, fov: 62, lean: 0, vy: 0, vp: 0, bank: 0, set: false }, aim = V(), lead = V();
   const angles = (p, o) => { const x = p.x - o.x, y = p.y - o.y, z = p.z - o.z; return [Math.atan2(x, -z), Math.atan2(y, Math.hypot(x, z))]; };
   function watch(dt, pts, lean, home) { // pts: what must stay in view; lean: how far you step towards the fight; home: keep the flyer in view
     const wide = W > H, ar = W / H, f = look.set ? 1 - Math.exp(-dt * 2.6) : 1, tt = time.value; look.lean += (lean - look.lean) * (look.set ? 1 - Math.exp(-dt * 1.7) : 1); const L = look.lean;
-    eye.position.set(1.7 + (CALM ? 0 : Math.sin(tt * 0.7) * 0.05) + look.yaw * 2.2 * L, 0.95 + (CALM ? 0 : Math.sin(tt * 1.1) * 0.03) + L * 5.7, 6.4 - L * 9.5);
+    eye.position.set((wide ? 1.25 : -0.75) + (CALM ? 0 : Math.sin(tt * 0.7) * 0.05) + look.yaw * 2.2 * L, 0.42 + (CALM ? 0 : Math.sin(tt * 1.1) * 0.03) + L * 6.2, 6.4 - L * 9.5);
     let y0 = 9, y1 = -9, p0 = 9, p1 = -9; for (const q of pts) { const [y, p] = angles(q, eye.position); y0 = Math.min(y0, y); y1 = Math.max(y1, y); p0 = Math.min(p0, p); p1 = Math.max(p1, p); }
-    const [my, mp] = angles(pts[0], eye.position); p0 = Math.min(p0 - 0.12, home ? (wide ? -0.24 : -0.16) : p0 - 0.16); p1 += 0.17; y0 -= wide ? 0.15 : 0.1; y1 += wide ? 0.2 : 0.14;
+    const [my, mp] = angles(pts[0], eye.position); p0 = Math.min(p0 - 0.12, home ? (wide ? -0.27 : -0.18) : p0 - 0.16); p1 += 0.17; y0 -= wide ? 0.15 : 0.1; y1 += wide ? 0.2 : 0.14;
     const need = Math.max(Math.tan((p1 - p0) / 2), Math.tan(Math.min(1.2, (y1 - y0) / 2)) / ar), fov = SIM.clamp(2 * Math.atan(need) / SIM.RAD, wide ? 36 : 52, wide ? 70 : 84), vh = fov * SIM.RAD / 2, hh = Math.atan(Math.tan(vh) * ar);
     const yaw = SIM.clamp((y0 + y1) / 2, my - hh * 0.68, my + hh * 0.68), pitch = SIM.clamp((p0 + p1) / 2, mp - vh * 0.62, mp + vh * 0.7);
-    look.yaw += (yaw - look.yaw) * f; look.pitch += (pitch - look.pitch) * f; look.fov += (fov - look.fov) * f * 0.8; look.set = true;
+    if (look.set) for (let n = 0; n < 3; n++) { const h = dt / 3; look.vy += ((yaw - look.yaw) * 13 - look.vy * 6.4) * h; look.vp += ((pitch - look.pitch) * 13 - look.vp * 6.4) * h; look.yaw += look.vy * h; look.pitch += look.vp * h; } else { look.yaw = yaw; look.pitch = pitch; look.vy = look.vp = 0; } // a head with weight
+    look.bank += (SIM.clamp(look.vy * -0.09, -0.06, 0.06) * (CALM ? 0 : 1) - look.bank) * Math.min(1, dt * 4); look.fov += (fov - look.fov) * f * 0.8; look.set = true;
     const sh = CALM ? 0 : shake * 0.018, kx = CALM ? 0 : kick.x, ky = CALM ? 0 : kick.y; if (sh > 0) { eye.position.x += (fx() - 0.5) * sh; eye.position.y += (fx() - 0.5) * sh; }
-    eye.rotation.order = 'YXZ'; eye.rotation.set(look.pitch - ky * 0.0012, -look.yaw - kx * 0.0012, -kx * 0.0006); eye.fov = look.fov; eye.aspect = ar; eye.updateProjectionMatrix(); eye.updateMatrixWorld();
+    eye.rotation.order = 'YXZ'; eye.rotation.set(look.pitch - ky * 0.0012, -look.yaw - kx * 0.0012, look.bank - kx * 0.0006); eye.fov = look.fov; eye.aspect = ar; eye.updateProjectionMatrix(); eye.updateMatrixWorld();
   }
   const P3 = V();
   function toScreen(p) { // also right for what is behind you: it lands off the nearest edge
@@ -432,7 +503,7 @@ window.V3 = (() => {
   }
   const fake = [{ x: 0, y: 0, hd: 90 }, { x: 0, y: 0, hd: 90 }], pts = [];
   function draw3() {
-    const R = state.R, t = state.clock, play = scene === 'play' || scene === 'pause', dt = SIM.clamp(t - last3, 0, 0.1); if (Math.abs(t - last3) > 1) look.set = false; last3 = t; time.value = t; frames++;
+    const R = state.R, t = state.clock, play = scene === 'play' || scene === 'pause', dt = SIM.clamp(t - last3, 0, 0.1); if (Math.abs(t - last3) > 1) look.set = false; last3 = t; time.value = t; frames++; air.value = play ? SIM.wind(R, 70, 12) / 5.5 : 0.9 + 0.2 * Math.sin(t * 0.6);
     if (level !== lowWas) { lowWas = level; sun.castShadow = level < 2; fit3(); }
     daylight(); canvas3.style.display = 'block'; ctx.clearRect(-9, -9, W + 18, H + 18); blend = scene === 'play' ? Math.min(1, (state.half + ALPHA * state.rate) / 2) : 1;
     const won = scene === 'results', over = scene === 'over', c = play ? R.pench.crossings[0] : null, wide = W > H; pts.length = 0;
@@ -442,24 +513,33 @@ window.V3 = (() => {
       else if (won || over) { const w = (i === 0) === won; F.x = (w ? (wide ? 36 : 62) : (wide ? 112 : 96)) + Math.sin(t * 0.9) * (w ? 9 : 4); F.y = w ? (wide ? 38 : 66) + Math.sin(t * 1.8) * 6 : (wide ? 22 : 30); F.hd = w ? 90 + Math.cos(t * 0.9) * -55 : -60 + Math.sin(t * 1.3) * 25; }
       else { F.x = (i ? (wide ? 126 : 104) : (wide ? 33 : 62)) + Math.sin(t * 0.8 + i * 2) * 5; F.y = (wide ? 31 - i * 3 : 62) + Math.sin(t * 1.3 + i) * 4; F.hd = 90 + Math.sin(t * 0.8 + i * 2 + 1.4) * -24; }
       bowl(F.x, F.y, K.pos); K.g.visible = !K.gone; pts.push(K.pos);
-      K.u.uBow.value = s.bow * 0.8; K.u.uRip.value = s.rip; K.u.uPh.value = s.ph; K.u.uTrail.value = SIM.clamp(-Math.cos(F.hd * SIM.RAD) * 0.6, -0.6, 0.6); K.halo.material.opacity = mood === 'night' ? 0.16 : 0;
+      K.u.uBow.value = s.bow * 0.85; K.u.uRip.value = s.rip; K.u.uPh.value = s.ph; K.halo.material.opacity = mood === 'night' ? 0.16 : 0;
     }
     if (play && R.outcome) { if (R.kites[1].free > 1.5) pts.splice(1, 1); else if (R.kites[0].free > 2.2) pts.splice(0, 1); }
     if (c) pts.push(bowl(c.x, c.y, bite.position)); else if (play && R.outcome && state.cutT < 1.6) pts.push(bowl(R.outcome.x, R.outcome.y, bite.position));
+    if (play && !R.outcome) { const k = R.kites[0]; pts.push(bowl(fake[0].x + k.vx * 0.3, Math.max(4, fake[0].y + k.vy * 0.3), lead)); } // look where your kite is going
     watch(dt, pts, c || (play && R.outcome) ? 0.62 : 0, !(c || (play && R.outcome)));
-    for (const i of [0, 1]) pose(kites[i].g, fake[i].x, fake[i].y, fake[i].hd, sized(kites[i].pos) * (won || over ? 1.5 : 1), cloth[i].roll * 0.75);
+    const slow = dt * (play ? Math.max(0.1, state.rate) : 1), live = scene === 'pause' ? 0 : slow;
+    for (const i of [0, 1]) {
+      const k = R.kites[i], K = kites[i], C = cloth[i], out = play ? (k.attached ? k.lineSpeed : 0) : Math.sin(t * 0.8 + i * 2) * 4;
+      pose(K.g, fake[i].x, fake[i].y, fake[i].hd, sized(K.pos) * (won || over ? 1.5 : 1), SIM.clamp(C.roll * 0.8, -0.62, 0.62), SIM.clamp(C.pitch * 0.8, -0.34, 0.42), flyers[i].hi); K.knot.set(0, 0.14, 0.5).applyMatrix4(K.g.matrixWorld);
+      stepFlyer(i, live, out, play && k.attached ? k.pull * k.tension : 0.3, K.pos, play ? state.slide[i] * 1.6 : t * 2 * (i ? -1 : 1));
+      const held = !play || k.attached, B = bridles[i]; B.m.visible = !K.gone && held && !(won && i) && !(over && !i); if (B.m.visible) B.set([a.set(0, 0.62, 0.02).applyMatrix4(K.g.matrixWorld), K.knot, b.set(0, -0.5, 0.02).applyMatrix4(K.g.matrixWorld)]);
+      const wind = play ? SIM.wind(R, fake[i].x, fake[i].y) : 6; for (const q of K.tails) { q.m.visible = !K.gone; if (!K.gone) q.step(K.g, live, wind, t); }
+      if (live > 0) waves[i].step(live, play ? k.tension : 0.75, flyers[i].v * 0.055 * (CALM ? 0.3 : 1), (CALM ? 3 : 12) * (1.5 - (play ? k.tension : 0.6)) * air.value, play && !CALM ? SIM.clamp((k.strain - 45) / 55, 0, 1) : 0, c ? along(k.pts, c) : -1, CALM ? 0 : 1 + Math.min(4, k.slide * 0.3), c ? (i ? -0.5 : 0.5) : 0);
+    }
     for (const i of [0, 1]) { // strings
       const k = R.kites[i], L = lines[i], u = L.u; trails[i].m.visible = false; if ((play && !k.attached) || (won && i) || (over && !i)) { L.m.visible = false; continue; }
       if (play) {
         L.set(ropeTo(k.pts, c, k, i)); u.uRed.value = SIM.clamp((k.strain - 40) / 40, 0, 1); u.uHot.value = c ? k.heat : 0; u.uFresh.value = k.fresh; u.uRun.value = state.slide[i] * 0.4; u.uPx.value = wide ? 4.8 : 4.4;
         const q = cloth[i].trail; if (q.length > 2 && !LOW) trails[i].set(q.map((p, j) => bowl(p.x, p.y, pool[j])));
       } else {
-        const F = fake[i], q = [inHand(i, pool[0], true), inHand(i, pool[1], false)]; for (let j = 1; j <= 40; j++) { const f = j / 40, p = bowl(lerp(k.ax, F.x, f * (0.65 + 0.35 * f)), F.y * f, pool[j + 1]); if (f < 0.12) p.lerp(pool[1], 1 - f / 0.12); q.push(p); }
+        const F = fake[i], q = [reelTop(i, pool[0]), pool[1].copy(flyers[i].lo), pool[2].copy(flyers[i].hi)], K = kites[i].knot; for (let j = 1; j <= 48; j++) { const f = j / 48, p = bowl(lerp(k.ax, F.x, f * (0.65 + 0.35 * f)) + waves[i].at(waves[i].a, f), F.y * f, pool[j + 2]); if (f < 0.12) p.lerp(pool[2], 1 - f / 0.12); if (f > 0.8) p.lerp(K, ((f - 0.8) / 0.2) ** 2); q.push(p); }
         L.set(q); u.uRed.value = u.uHot.value = u.uFresh.value = 0; u.uRun.value = t * 0.5; u.uPx.value = 4.8;
       }
       u.uEdge.value.set(mood === 'night' ? '#ffe9b8' : '#ffffff');
     }
-    torn.forEach((L, i) => { const d = play ? R.debris[i] : null; if (!d || d.pts.length < 2) { L.m.visible = false; return; } L.u.uCol.value.set(SKIN[d.id].string); L.u.uA.value = SIM.clamp(1.6 - state.cutT * 0.6, 0, 1); L.u.uPx.value = 4.4; L.set(ropeTo(d.pts.slice(0, 9), null, null)); });
+    torn.forEach((L, i) => { const d = play ? R.debris[i] : null; if (!d || d.pts.length < 2) { L.m.visible = false; return; } L.u.uCol.value.set(SKIN[d.id].string); L.u.uA.value = SIM.clamp(1.6 - state.cutT * 0.6, 0, 1); L.u.uPx.value = 4.4; L.set(ropeTo(d.pts, null, null)); });
     const O = play && !R.outcome ? R.loot.kite : null; loot.visible = !!O; lootTail.m.visible = !!O;
     if (O) {
       const x = lerp(O.px, O.x, blend), y = lerp(O.py, O.y, blend), q = []; pose(loot, x, y, 90 + Math.sin(t * 2.2 + O.ph) * 35, 1, Math.sin(t * 1.7) * 0.5); loot.scale.setScalar(sized(loot.position) * 0.75); lootGlow.material.opacity = 0.55 + 0.25 * Math.sin(t * 5);
@@ -500,5 +580,5 @@ window.V3 = (() => {
     drawShouts(); if (R.outcome && state.cutT < 0.14 && !CALM) { ctx.fillStyle = `rgba(255,255,255,${0.55 * (1 - state.cutT / 0.14)})`; ctx.fillRect(0, 0, W, H); }
   }
   fit3();
-  return { on: true, can: true, chip, get level() { return level; }, set level(v) { level = Math.min(3, v); }, get busy() { return busy; }, draw: draw3, over, fit: fit3, burst, spot, toScreen, eye, gl, kites, look, scene3, get composer() { return composer; }, hide() { canvas3.style.display = 'none'; } };
+  return { on: true, can: true, chip, get level() { return level; }, set level(v) { level = Math.min(3, v); }, get busy() { return busy; }, draw: draw3, over, fit: fit3, burst, event, still, waves, flyers, spot, toScreen, eye, gl, kites, look, scene3, get composer() { return composer; }, hide() { canvas3.style.display = 'none'; } };
 })();
