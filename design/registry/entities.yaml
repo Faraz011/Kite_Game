@@ -1,0 +1,745 @@
+# Game World Entity Registry
+#
+# PURPOSE: Single source of truth for all named game-world facts that appear
+# in more than one document. Skills check this before writing new content to
+# detect cross-doc inconsistencies at authoring time.
+#
+# RULES:
+#   - Only register facts that cross system boundaries. Internal-only facts
+#     (a formula used in one GDD only) do NOT need to be registered.
+#   - Never delete entries — set status: deprecated instead.
+#   - When a value changes: update the value, set revised: to today's date,
+#     and add a comment with the old value and which GDD changed it.
+#   - source: is the authoritative GDD — the one that "owns" this fact.
+#     Other GDDs that reference it list themselves in referenced_by.
+#   - When a new GDD references an existing entry, append its path to
+#     referenced_by. Do not create a duplicate entry.
+#
+# WRITTEN BY: /design-system (Phase 5 — after GDD sections are approved)
+#             /consistency-check (when resolving conflicts)
+#             economy-designer, systems-designer (new cross-system entries,
+#               after asking)
+# READ BY:    /design-system (Phase 2 — before authoring begins, and after
+#               Section C/D writes to conflict-check new entities/formulas)
+#             /consistency-check (primary input — grep-first, GDD-second)
+#             /review-all-gdds (Phase 1 — baseline for Phase 2 checks)
+#             /design-review (Phase 1 — cross-doc facts, in place of sibling GDDs)
+#             /content-audit (Step 2 — planned named-content count)
+#             /balance-check (Phase 3 — intended constant/formula values)
+#             /propagate-design-change (Step 3 — downstream GDD impact via referenced_by)
+#             /asset-spec (named entities to write specs for)
+#             economy-designer, systems-designer (before authoring items,
+#               loot tables and formulas)
+#
+# SEARCH PATTERNS (for skills using Grep):
+#   All entity names:        Grep pattern="^  - name:" path="design/registry/entities.yaml"
+#   Specific entity:         Grep pattern="  - name: goblin" path="design/registry/entities.yaml"
+#   All items:               Grep pattern="^  - name:" path="design/registry/entities.yaml" (items section)
+#   What combat.md owns:     Grep pattern="source: design/gdd/combat.md"
+#   What inventory.md uses:  Grep pattern="design/gdd/inventory.md" -B 8
+#                            (referenced_by is a block list, so match the
+#                            path; referenced_by.*inventory never matches)
+#   All gold values:          Grep pattern="value_gold:"
+#   Deprecated entries:      Grep pattern="status: deprecated"
+#
+# FORMAT: YAML. Consistent indentation is critical for grep reliability.
+#   Sections: entities | items | formulas | constants
+#   Each entry: name, status, source, referenced_by[], attributes{}, added, revised
+#
+# LAYOUT: the one shape .claude/scripts/registry.sh reads. Each section is a
+#   key at column 0 holding a block list, or [] while it is empty. Each entry
+#   starts "- name: <name>" with the dash at column 2 (or 0, the same for every
+#   entry of a section); its fields sit two columns past the dash, and a deeper
+#   line belongs to the field above it. Quote a value that holds ": ". A line
+#   in any other shape is reported as unsupported layout, with its number.
+
+version: 1
+last_updated: ""
+
+# ─── ENTITIES ────────────────────────────────────────────────────────────────
+# Named game-world objects: enemies, NPCs, characters, factions, bosses.
+# Register an entity here when it appears in more than one GDD — e.g., an
+# enemy defined in combat.md that also drops items listed in inventory.md.
+#
+# Required fields: name, status, source, referenced_by, added
+# Attribute fields: any key stats that could appear in another GDD
+#   (health, damage, drops, faction, etc.)
+
+entities: []
+
+# Example (remove when first real entry is added):
+#
+# entities:
+#   - name: goblin
+#     status: active              # active | deprecated
+#     source: design/gdd/combat.md
+#     referenced_by:
+#       - design/gdd/combat.md
+#       - design/gdd/inventory.md
+#     health: 40
+#     damage: 8
+#     drops:
+#       - item: goblin_arm        # must match an entry in items section
+#         qty: 1
+#         drop_rate: 0.8          # 0.0–1.0
+#     added: 2026-03-26
+#     revised: ""
+
+
+# ─── ITEMS ───────────────────────────────────────────────────────────────────
+# Named collectables, equipment, consumables, crafting materials, currency.
+# Register an item when its name or value appears in more than one GDD.
+#
+# Required fields: name, status, source, referenced_by, added
+# Attribute fields: value_gold, weight, stackable, category, and any stat
+#   modifiers that another system (e.g., economy, crafting) might reference.
+
+items: []
+
+# Example:
+#
+# items:
+#   - name: goblin_arm
+#     status: active
+#     source: design/gdd/combat.md   # drop defined in combat GDD
+#     referenced_by:
+#       - design/gdd/combat.md
+#       - design/gdd/inventory.md    # inventory GDD lists its weight/stack rules
+#       - design/gdd/economy.md      # economy GDD references its sell price
+#     value_gold: 5
+#     weight: 1
+#     stackable: true
+#     category: crafting_material
+#     added: 2026-03-26
+#     revised: ""
+
+
+# ─── FORMULAS ────────────────────────────────────────────────────────────────
+# Named calculations with defined variables and output ranges.
+# Register a formula when its output feeds into another system's input,
+# or when another GDD references it by name.
+#
+# Required fields: name, status, source, referenced_by, variables[],
+#   output_range[min, max], added
+# Optional: expression (the actual formula), notes
+
+formulas:
+  - name: ticks_from_seconds
+    status: active
+    source: design/gdd/simulation-core.md
+    referenced_by:
+      - design/gdd/simulation-core.md
+      - design/gdd/wind.md
+      - design/gdd/charkhi-lever-input.md
+    variables:
+      - seconds
+      - TICK_RATE
+    output_range: [0, 18000]
+    expression: "seconds > 0 ? max(1, round(seconds * TICK_RATE)) : 0"
+    notes: "Every config duration in any system becomes whole ticks this way. Halves round up; a positive duration lasts at least 1 tick."
+    added: 2026-12-18
+    revised: ""
+  - name: blend_alpha
+    status: active
+    source: design/gdd/simulation-core.md
+    referenced_by:
+      - design/gdd/simulation-core.md
+    variables:
+      - acc_next
+      - DT
+    output_range: [0, 1]
+    expression: "acc_next / DT"
+    notes: "Rendering draws previous + (current - previous) * blend_alpha. Output is at least 0 and strictly below 1."
+    added: 2026-12-18
+    revised: ""
+  - name: pull_strength
+    status: active
+    source: design/gdd/charkhi-lever-input.md
+    referenced_by:
+      - design/gdd/charkhi-lever-input.md
+      - design/gdd/kite-flight.md
+      - design/gdd/string-and-strain.md
+    variables:
+      - lever
+      - HOLD_MAX
+      - PULL_FLOOR
+    output_range: [0, 1]
+    expression: "lever > HOLD_MAX ? PULL_FLOOR + (1 - PULL_FLOOR) * (lever - HOLD_MAX) / (100 - HOLD_MAX) : 0"
+    notes: "0 outside khench; 0.21 to 1.0 in khench with PULL_FLOOR 0.2. String & Strain turns it into reel speed."
+    added: 2026-12-18
+    revised: ""
+  - name: wind_speed
+    status: active
+    source: design/gdd/wind.md
+    referenced_by:
+      - design/gdd/wind.md
+      - design/gdd/kite-flight.md
+      - design/gdd/string-and-strain.md
+    variables:
+      - BASE_WIND
+      - drift
+      - height_factor
+      - event_factor
+      - WIND_CAP
+    output_range: [1.6, 15]
+    expression: "min(WIND_CAP, BASE_WIND * drift(t) * height_factor(h) * event_factor(x, t))"
+    notes: "m/s, always left to right. Read by String & Strain, Kite Flight, Bot AI, HUD, Audio."
+    added: 2026-12-18
+    revised: ""
+  - name: tension
+    status: active
+    source: design/gdd/string-and-strain.md
+    referenced_by:
+      - design/gdd/string-and-strain.md
+      - design/gdd/pench-and-cut.md
+      - design/gdd/kite-flight.md
+    variables:
+      - line_out
+      - distance_anchor_to_kite_prev
+      - SLACK_BAND
+    output_range: [0, 1]
+    expression: "clamp(1 - (line_out - distance) / SLACK_BAND, 0, 1)"
+    notes: "Read by Kite Flight (surge vs spin) and Pench & Cut. Uses the kite's previous-tick position."
+    added: 2026-12-18
+    revised: ""
+  - name: strain_update
+    status: active
+    source: design/gdd/string-and-strain.md
+    referenced_by:
+      - design/gdd/string-and-strain.md
+    variables:
+      - STRAIN_RATE
+      - pull_strength
+      - tension
+      - wind_at_kite
+      - BASE_WIND
+      - HOLD_RECOVER
+      - DHEEL_RECOVER
+      - THUMKA_STRAIN
+      - strain_cap_mult
+    output_range: [0, 150]
+    expression: "khench: + STRAIN_RATE * pull * tension * wind/BASE_WIND * DT; hold: - HOLD_RECOVER * DT; dheel: - DHEEL_RECOVER * DT; + THUMKA_STRAIN per thumka; clamp 0..100*cap_mult"
+    notes: "Warning at 0.8 of cap; snaps at cap. Range top is 100 x the largest cap multiplier (1.5)."
+    added: 2026-12-18
+    revised: ""
+  - name: kite_target_velocity
+    status: active
+    source: design/gdd/kite-flight.md
+    referenced_by:
+      - design/gdd/kite-flight.md
+    variables:
+      - SURGE_SPEED
+      - pull_strength
+      - tension
+      - THUMKA_BURST
+      - DRIFT_FACTOR
+      - LIFT_FACTOR
+      - SINK_SPEED
+      - wind_speed
+    output_range: [0, 33]
+    expression: "SURGE_SPEED*pull*tension*nose + THUMKA_BURST*burst*nose + (DRIFT_FACTOR*w, 0) + (0, LIFT_FACTOR*w*tension - SINK_SPEED)"
+    notes: "m/s (magnitude). A slack kite moves away from its anchor at most 6.3 m/s, under dheel_rate 8."
+    added: 2026-12-18
+    revised: ""
+  - name: slide_speed
+    status: active
+    source: design/gdd/pench-and-cut.md
+    referenced_by:
+      - design/gdd/pench-and-cut.md
+    variables:
+      - line_speed
+      - SLIDE_DRAG
+      - kite_speed
+      - tension
+      - slide_mult
+    output_range: [0, 28]
+    expression: "(|line_speed| + SLIDE_DRAG * |v_kite| * tension) * slide_mult"
+    notes: "m/s. Full khench about 12, dheel 8, hold about 2."
+    added: 2026-12-19
+    revised: ""
+  - name: crossing_damage
+    status: active
+    source: design/gdd/pench-and-cut.md
+    referenced_by:
+      - design/gdd/pench-and-cut.md
+    variables:
+      - DAMAGE_RATE
+      - slide_fast
+      - slide_slow
+      - dmg_mult
+      - UPAR_BONUS
+      - RAGAD_STEP
+      - stacks
+      - EDGE_MIN
+    output_range: [0, 8.8]
+    expression: "DAMAGE_RATE * (slide_fast - slide_slow) * DT * dmg_mult * upar * (1 + RAGAD_STEP * stacks), only if edge >= EDGE_MIN"
+    notes: "Per crossing per tick, to the slower string only; up to 3 crossings per pair."
+    added: 2026-12-19
+    revised: ""
+
+# Example:
+#
+# formulas:
+#   - name: damage_formula
+#     status: active
+#     source: design/gdd/combat.md
+#     referenced_by:
+#       - design/gdd/combat.md
+#       - design/gdd/progression.md   # progression GDD scales attack variable
+#     variables:
+#       - attack
+#       - defense
+#       - crit_chance
+#       - crit_multiplier
+#     output_range: [0, 999]
+#     expression: "max(0, attack - defense) * (1 + crit_chance * crit_multiplier)"
+#     notes: "Output feeds into health-system damage intake. Min is 0 (armour
+#       can absorb all damage). Max is uncapped in formula but tuning knob
+#       damage_cap in combat.md clamps at 999."
+#     added: 2026-03-26
+#     revised: ""
+
+
+# ─── CONSTANTS ───────────────────────────────────────────────────────────────
+# Named numerical values referenced across multiple systems.
+# Register a constant when it is defined in one GDD but another GDD must
+# agree with it (e.g., gold carry limit defined in economy but checked in
+# inventory, or base inventory slots defined in inventory but displayed in HUD).
+#
+# Required fields: name, status, source, referenced_by, value, unit, added
+
+constants:
+  - name: tick_rate
+    status: active
+    source: design/gdd/simulation-core.md
+    referenced_by:
+      - design/gdd/simulation-core.md
+      - design/gdd/string-and-strain.md
+      - design/gdd/wind.md
+    value: 30
+    unit: Hz
+    added: 2026-12-18
+    revised: ""
+  - name: input_timeout
+    status: active
+    source: design/gdd/simulation-core.md
+    referenced_by:
+      - design/gdd/simulation-core.md
+      - design/gdd/charkhi-lever-input.md
+    value: 0.5
+    unit: "s (15 ticks); after it the lever goes to the hold notch"
+    added: 2026-12-18
+    revised: ""
+  - name: dheel_max
+    status: active
+    source: design/gdd/charkhi-lever-input.md
+    referenced_by:
+      - design/gdd/charkhi-lever-input.md
+    value: 25
+    unit: "lever percent; below it the zone is dheel"
+    added: 2026-12-18
+    revised: ""
+  - name: hold_max
+    status: active
+    source: design/gdd/charkhi-lever-input.md
+    referenced_by:
+      - design/gdd/charkhi-lever-input.md
+    value: 45
+    unit: "lever percent; 25 to 45 is hold, above is khench"
+    added: 2026-12-18
+    revised: ""
+  - name: notch_lever
+    status: active
+    source: design/gdd/charkhi-lever-input.md
+    referenced_by:
+      - design/gdd/charkhi-lever-input.md
+    value: 35
+    unit: "lever percent the hold notch reads, and the value the no-input fallback sets"
+    added: 2026-12-18
+    revised: ""
+  - name: thumka_cooldown
+    status: active
+    source: design/gdd/charkhi-lever-input.md
+    referenced_by:
+      - design/gdd/charkhi-lever-input.md
+    value: 1.0
+    unit: "s (30 ticks)"
+    added: 2026-12-18
+    revised: ""
+  - name: flip_cooldown
+    status: active
+    source: design/gdd/charkhi-lever-input.md
+    referenced_by:
+      - design/gdd/charkhi-lever-input.md
+    value: 2.0
+    unit: "s (60 ticks)"
+    added: 2026-12-18
+    revised: ""
+  - name: base_wind
+    status: active
+    source: design/gdd/wind.md
+    referenced_by:
+      - design/gdd/wind.md
+      - design/gdd/string-and-strain.md
+    value: 5
+    unit: "m/s; calm wind at the rooftops"
+    added: 2026-12-18
+    revised: ""
+  - name: wind_cap
+    status: active
+    source: design/gdd/wind.md
+    referenced_by:
+      - design/gdd/wind.md
+      - design/gdd/string-and-strain.md
+    value: 15
+    unit: "m/s; hard ceiling on wind_speed"
+    added: 2026-12-18
+    revised: ""
+  - name: height_gain
+    status: active
+    source: design/gdd/wind.md
+    referenced_by:
+      - design/gdd/wind.md
+    value: 2
+    unit: "multiplier at the top of the sky versus the rooftops"
+    added: 2026-12-18
+    revised: ""
+  - name: gust_gap_min
+    status: active
+    source: design/gdd/wind.md
+    referenced_by:
+      - design/gdd/wind.md
+    value: 8
+    unit: "s between event starts (load rejects < 7.25)"
+    added: 2026-12-18
+    revised: ""
+  - name: gust_gap_max
+    status: active
+    source: design/gdd/wind.md
+    referenced_by:
+      - design/gdd/wind.md
+    value: 15
+    unit: "s between event starts"
+    added: 2026-12-18
+    revised: ""
+  - name: lull_chance
+    status: active
+    source: design/gdd/wind.md
+    referenced_by:
+      - design/gdd/wind.md
+    value: 0.2
+    unit: "share of wind events that are lulls"
+    added: 2026-12-18
+    revised: ""
+  - name: front_speed
+    status: active
+    source: design/gdd/wind.md
+    referenced_by:
+      - design/gdd/wind.md
+    value: 20
+    unit: "m/s a gust or lull front rolls downwind"
+    added: 2026-12-18
+    revised: ""
+  - name: sky_width
+    status: active
+    source: design/gdd/wind.md
+    referenced_by:
+      - design/gdd/wind.md
+      - design/gdd/kite-flight.md
+    value: 200
+    unit: "m; provisional, owned by Wind until Sky & Terrace Rendering takes it over"
+    added: 2026-12-18
+    revised: ""
+  - name: line_max
+    status: active
+    source: design/gdd/string-and-strain.md
+    referenced_by:
+      - design/gdd/string-and-strain.md
+    value: 150
+    unit: "m; charkhi capacity"
+    added: 2026-12-18
+    revised: ""
+  - name: line_min
+    status: active
+    source: design/gdd/string-and-strain.md
+    referenced_by:
+      - design/gdd/string-and-strain.md
+    value: 10
+    unit: "m; shortest line"
+    added: 2026-12-18
+    revised: ""
+  - name: launch_line
+    status: active
+    source: design/gdd/string-and-strain.md
+    referenced_by:
+      - design/gdd/string-and-strain.md
+      - design/gdd/kite-flight.md
+    value: 20
+    unit: "m of line out when a kite launches"
+    added: 2026-12-18
+    revised: ""
+  - name: dheel_rate
+    status: active
+    source: design/gdd/string-and-strain.md
+    referenced_by:
+      - design/gdd/string-and-strain.md
+      - design/gdd/pench-and-cut.md
+      - design/gdd/kite-flight.md
+    value: 8
+    unit: "m/s pay-out in dheel"
+    added: 2026-12-18
+    revised: ""
+  - name: reel_max
+    status: active
+    source: design/gdd/string-and-strain.md
+    referenced_by:
+      - design/gdd/string-and-strain.md
+      - design/gdd/pench-and-cut.md
+    value: 6
+    unit: "m/s reel-in at full pull"
+    added: 2026-12-18
+    revised: ""
+  - name: strain_rate
+    status: active
+    source: design/gdd/string-and-strain.md
+    referenced_by:
+      - design/gdd/string-and-strain.md
+    value: 20
+    unit: "strain per second at full pull, tension 1, base wind"
+    added: 2026-12-18
+    revised: ""
+  - name: thumka_strain
+    status: active
+    source: design/gdd/string-and-strain.md
+    referenced_by:
+      - design/gdd/string-and-strain.md
+    value: 8
+    unit: "strain added per thumka"
+    added: 2026-12-18
+    revised: ""
+  - name: strain_warning
+    status: active
+    source: design/gdd/string-and-strain.md
+    referenced_by:
+      - design/gdd/string-and-strain.md
+    value: 0.8
+    unit: "fraction of the strain cap where Warning starts"
+    added: 2026-12-18
+    revised: ""
+  - name: sky_height
+    status: active
+    source: design/gdd/string-and-strain.md
+    referenced_by:
+      - design/gdd/string-and-strain.md
+      - design/gdd/kite-flight.md
+    value: 120
+    unit: "m above the rooftop line; provisional, owned here until Sky & Terrace Rendering takes it over"
+    added: 2026-12-18
+    revised: ""
+  - name: spin_rate
+    status: active
+    source: design/gdd/kite-flight.md
+    referenced_by:
+      - design/gdd/kite-flight.md
+    value: 200
+    unit: "deg/s on a fully slack line"
+    added: 2026-12-18
+    revised: ""
+  - name: surge_speed
+    status: active
+    source: design/gdd/kite-flight.md
+    referenced_by:
+      - design/gdd/kite-flight.md
+      - design/gdd/pench-and-cut.md
+    value: 12
+    unit: "m/s at full pull on a taut line"
+    added: 2026-12-18
+    revised: ""
+  - name: thumka_burst
+    status: active
+    source: design/gdd/kite-flight.md
+    referenced_by:
+      - design/gdd/kite-flight.md
+    value: 6
+    unit: "m/s extra along the nose"
+    added: 2026-12-18
+    revised: ""
+  - name: thumka_time
+    status: active
+    source: design/gdd/kite-flight.md
+    referenced_by:
+      - design/gdd/kite-flight.md
+    value: 0.3
+    unit: "s (9 ticks) of burst with no spin"
+    added: 2026-12-18
+    revised: ""
+  - name: drift_factor
+    status: active
+    source: design/gdd/kite-flight.md
+    referenced_by:
+      - design/gdd/kite-flight.md
+    value: 0.4
+    unit: "m/s of downwind drift per m/s of wind"
+    added: 2026-12-18
+    revised: ""
+  - name: lift_factor
+    status: active
+    source: design/gdd/kite-flight.md
+    referenced_by:
+      - design/gdd/kite-flight.md
+    value: 0.6
+    unit: "m/s of lift per m/s of wind on a taut line"
+    added: 2026-12-18
+    revised: ""
+  - name: sink_speed
+    status: active
+    source: design/gdd/kite-flight.md
+    referenced_by:
+      - design/gdd/kite-flight.md
+    value: 2
+    unit: "m/s constant fall"
+    added: 2026-12-18
+    revised: ""
+  - name: floor_height
+    status: active
+    source: design/gdd/kite-flight.md
+    referenced_by:
+      - design/gdd/kite-flight.md
+    value: 3
+    unit: "m; kites skim the rooftops here and are never lost"
+    added: 2026-12-18
+    revised: ""
+  - name: free_kite_lifetime
+    status: active
+    source: design/gdd/kite-flight.md
+    referenced_by:
+      - design/gdd/kite-flight.md
+    value: 5
+    unit: "s before a free kite is removed"
+    added: 2026-12-18
+    revised: ""
+  - name: slide_drag
+    status: active
+    source: design/gdd/pench-and-cut.md
+    referenced_by:
+      - design/gdd/pench-and-cut.md
+    value: 0.5
+    unit: "slide per m/s of kite speed on a taut line"
+    added: 2026-12-19
+    revised: ""
+  - name: damage_rate
+    status: active
+    source: design/gdd/pench-and-cut.md
+    referenced_by:
+      - design/gdd/pench-and-cut.md
+    value: 4
+    unit: "health per second per m/s of slide edge"
+    added: 2026-12-19
+    revised: ""
+  - name: edge_min
+    status: active
+    source: design/gdd/pench-and-cut.md
+    referenced_by:
+      - design/gdd/pench-and-cut.md
+    value: 0.5
+    unit: "m/s; smaller slide edges deal no damage"
+    added: 2026-12-19
+    revised: ""
+  - name: string_health
+    status: active
+    source: design/gdd/pench-and-cut.md
+    referenced_by:
+      - design/gdd/pench-and-cut.md
+    value: 100
+    unit: "health at launch, before the manjha multiplier; never heals"
+    added: 2026-12-19
+    revised: ""
+  - name: upar_bonus
+    status: active
+    source: design/gdd/pench-and-cut.md
+    referenced_by:
+      - design/gdd/pench-and-cut.md
+    value: 1.25
+    unit: "damage multiplier for upar-se"
+    added: 2026-12-19
+    revised: ""
+  - name: upar_height
+    status: active
+    source: design/gdd/pench-and-cut.md
+    referenced_by:
+      - design/gdd/pench-and-cut.md
+    value: 5
+    unit: "m of height lead needed for upar-se"
+    added: 2026-12-19
+    revised: ""
+  - name: lapet_cap
+    status: active
+    source: design/gdd/pench-and-cut.md
+    referenced_by:
+      - design/gdd/pench-and-cut.md
+    value: 3
+    unit: "most crossings per pair that deal damage"
+    added: 2026-12-19
+    revised: ""
+  - name: lapet_gap
+    status: active
+    source: design/gdd/pench-and-cut.md
+    referenced_by:
+      - design/gdd/pench-and-cut.md
+    value: 3
+    unit: "m; closer crossings of one pair count as one"
+    added: 2026-12-19
+    revised: ""
+  - name: ragad_step
+    status: active
+    source: design/gdd/pench-and-cut.md
+    referenced_by:
+      - design/gdd/pench-and-cut.md
+    value: 0.15
+    unit: "damage bonus per ragad stack, max 3 stacks (Vertical Slice)"
+    added: 2026-12-19
+    revised: ""
+  - name: launch_protect
+    status: active
+    source: design/gdd/pench-and-cut.md
+    referenced_by:
+      - design/gdd/pench-and-cut.md
+    value: 2
+    unit: "s after launch with no pench damage dealt or taken"
+    added: 2026-12-19
+    revised: ""
+  - name: pench_grace
+    status: active
+    source: design/gdd/pench-and-cut.md
+    referenced_by:
+      - design/gdd/pench-and-cut.md
+    value: 0.5
+    unit: "s without a crossing before a pench ends"
+    added: 2026-12-19
+    revised: ""
+
+# Example:
+#
+# constants:
+#   - name: gold_carry_limit
+#     status: active
+#     source: design/gdd/economy.md
+#     referenced_by:
+#       - design/gdd/economy.md
+#       - design/gdd/inventory.md   # inventory enforces the carry limit
+#       - design/gdd/ui.md          # HUD displays current gold vs limit
+#     value: 9999
+#     unit: gold
+#     added: 2026-03-26
+#     revised: ""
+#
+#   - name: base_inventory_slots
+#     status: active
+#     source: design/gdd/inventory.md
+#     referenced_by:
+#       - design/gdd/inventory.md
+#       - design/gdd/progression.md  # progression unlocks additional slots
+#     value: 20
+#     unit: slots
+#     added: 2026-03-26
+#     revised: ""
