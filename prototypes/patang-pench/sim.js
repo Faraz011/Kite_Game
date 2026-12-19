@@ -69,7 +69,7 @@ window.SIM = (() => {
       id, ax, x: ax, y, px: ax, py: y, vx: 0, vy: 0, hd: 90, phd: 90, w: 0, easy: 0, steer: 0, bow: 0, bowV: 0, idle: 0,
       burst: 0, thumkaCd: 0, thumkaWait: 0, zone: 'hold', pull: 0, reel: 0,
       line: T.launch_line, lineSpeed: 0, tension: 1, strain: 0, warned: false,
-      health: 100, slide: 0, attached: true, free: 0, lost: false, loose: 0, stroke: 0, heat: 0, dir: 0, fresh: 0, reelT: 0, payT: 0, pts,
+      health: 100, slide: 0, attached: true, free: 0, lost: false, loose: 0, twirl: 0, spin: 0, stroke: 0, heat: 0, dir: 0, fresh: 0, reelT: 0, payT: 0, pts,
     };
   }
   function newRound(round, seed) {
@@ -79,7 +79,7 @@ window.SIM = (() => {
       wind: { seed: base | 0, rng: { s: (base ^ 0x51ab) | 0 }, next: 5, events: [] },
       kites: [makeKite(0, 70), makeKite(1, 70 + T.anchor_gap)],
       pench: { on: false, gap: 99, crossings: [], crossedLast: false, dealt: [0, 0], loser: -1, upar: false, time: 0 },
-      bot: { rng: { s: (base ^ 0x3c6e) | 0 }, q: [], reel: 0, steer: 0, rest: false, err: 0, errT: 0, lean: 0, tx: 130, ty: 45, roamT: 0, tac: '', tacT: 0, limit: 85 },
+      bot: { rng: { s: (base ^ 0x3c6e) | 0 }, q: [], reel: 0, steer: 0, rest: false, run: false, err: 0, errT: 0, lean: 0, tx: 130, ty: 45, roamT: 0, tac: '', tacT: 0, limit: 85 },
       loot: { rng: { s: (base ^ 0x77d1) | 0 }, next: T.loot_first, kite: null, n: 0 },
       debris: [], outcome: null, events: [],
     };
@@ -108,13 +108,15 @@ window.SIM = (() => {
     const was = k.line;
     const out = Math.hypot(k.x - k.ax, k.y);
     // The kite draws line off the charkhi: it runs out only as fast as the kite takes it, plus a small belly.
-    const belly = out + T.belly_min + T.belly_share * out;
+    const belly = out + (T.belly_min + T.belly_share * out) * (k.zone === 'dheel' ? Math.max(0.15, k.loose) : 1);
     k.line = clamp(rate > 0 ? Math.min(was + rate * DT, Math.max(was, belly)) : was + rate * DT, LINE_MIN, LINE_MAX);
     k.lineSpeed = (k.line - was) / DT;
     // A kite coming back leaves thread loose: the flyer gathers it by hand. It does not saw, so it is not line speed.
     if (k.line > belly) k.line = Math.max(LINE_MIN, belly, k.line - T.gather_rate * DT);
-    // A free charkhi holds nothing, so letting go loosens the line at once, however little slack there is.
-    k.loose = clamp(k.loose + (k.zone === 'dheel' ? DT / T.loosen_time : -DT / 0.1), 0, 1);
+    // Line fed out gently keeps some pull on the kite, so it flies on where it points. A free charkhi holds nothing:
+    // letting go loosens the line at once, however little slack there is.
+    const free = k.zone === 'dheel' ? clamp((k.reel / T.dheel_rate - 0.35) / 0.45, 0, 1) : 0;
+    k.loose = k.loose < free ? Math.min(free, k.loose + DT / T.loosen_time) : Math.max(free, k.loose - DT / 0.1);
     k.tension = Math.min(clamp(1 - (k.line - out) / T.slack_band, 0, 1), 1 - k.loose);
     let d = k.zone === 'khench' ? T.strain_rate * k.pull * k.tension * wind(R, k.x, k.y) / T.base_wind
       : k.zone === 'hold' ? -T.hold_recover : -T.dheel_recover;
@@ -151,13 +153,22 @@ window.SIM = (() => {
       // The nose turns to where the hand leans the string, with the weight of a real sail: quick, a touch past, then still.
       // A loose kite rocks about that direction, a taut one holds it.
       const rest = 1 - k.tension, want = 90 - k.steer * T.steer_range + T.slack_rock * rest * unrest(R, k.id * 2 + 5, R.tick * DT * 1.1);
-      k.w += ((want - k.hd) * T.turn_snap * (1 - 0.4 * rest) - k.w * T.turn_damp) * DT; k.hd += k.w * DT;
-      const s = T.surge_speed * k.pull * grip + T.hold_glide * k.tension * (1 - k.pull) + (bursting ? T.thumka_burst : 0);
-      tx = s * Math.cos(k.hd * RAD) + T.drift_factor * w;
+      // Let the line run and the sheet goes flat, has no grip on the air, and twirls at one steady rate, the way it was
+      // leaning. Take the string again and it stops by the shortest way, nose to the hand.
+      const runs = k.zone === 'dheel' && k.loose > 0.6;
+      if (runs) { if (Math.abs(k.steer) > 0.25) k.spin = Math.sign(k.steer); else if (!k.spin) k.spin = Math.abs(k.w) > 15 ? -Math.sign(k.w) : k.id ? -1 : 1; }
+      else if (k.spin) { const turns = 360 * Math.round((k.hd + k.w * 0.12 - want) / 360); k.hd -= turns; k.phd -= turns; k.spin = 0; }
+      k.twirl = clamp(k.twirl + (runs ? DT / T.twirl_in : -DT / T.twirl_out), 0, 1);
+      if (runs) k.w += (-k.spin * T.twirl_rate * k.twirl - k.w) * ease(0.12);
+      else k.w += ((want - k.hd) * T.turn_snap * (1 - 0.4 * rest) - k.w * T.turn_damp) * DT;
+      k.hd += k.w * DT;
+      // How fast the hand pulls is how fast the kite goes, the way its nose points.
+      const s = T.surge_speed * k.pull * grip + T.hold_glide * k.tension * (1 - k.pull) + T.twirl_loop * k.twirl + Math.max(0, k.reel) * k.tension + (bursting ? T.thumka_burst : 0);
+      tx = s * Math.cos(k.hd * RAD) + T.drift_factor * w * (1 - 0.75 * k.pull); // a hard pull cuts through the wind
       ty = s * Math.sin(k.hd * RAD) + T.lift_factor * w * k.tension - T.sink_speed;
-      if (k.pull === 0) { // not pulled: the wind carries the kite out along its line until the line is taut
+      if (k.pull === 0) { // not pulled: a loose kite goes away on the wind, taking line with it, until the line is taut
         const d = Math.hypot(k.x - k.ax, k.y) || 1, c = T.wind_carry * Math.min(1.2, w / T.base_wind) * (1 - k.tension) * (k.line >= LINE_MAX ? 0 : 1);
-        tx += c * (k.x - k.ax) / d; ty += c * k.y / d;
+        tx += c * (0.75 + 0.5 * (k.x - k.ax) / d); ty += c * 0.45 * k.y / d;
       }
       const rock = T.buffet * (0.35 + 0.65 * rest) * w / T.base_wind, u = R.tick * DT * 1.4; // rough air rocks a loose kite most
       tx += rock * unrest(R, k.id * 2 + 1, u); ty += rock * 0.7 * unrest(R, k.id * 2 + 2, u + 0.5);
@@ -168,7 +179,9 @@ window.SIM = (() => {
       // The kite has weight too. It slips easily along its nose and badly sideways, so a pull builds speed,
       // letting go glides on, and a turn at speed is carved instead of stepped.
       const c = Math.cos(k.hd * RAD), n = Math.sin(k.hd * RAD), dx = tx - k.vx, dy = ty - k.vy;
-      const along = (dx * c + dy * n) * ease(k.pull > 0 || bursting || dx * c + dy * n > 0 ? T.surge_time : T.glide_time), across = (dy * c - dx * n) * ease(T.side_time);
+      // A fast pull also bites sooner than a slow one. A loose sheet slips the same every way, so its twirl stays round.
+      const mix = (a, b) => a + (b - a) * k.twirl, bite = T.surge_time * (1.5 - 0.9 * k.pull);
+      const along = (dx * c + dy * n) * mix(ease(k.pull > 0 || bursting || dx * c + dy * n > 0 ? bite : T.glide_time), ease(T.loose_time)), across = (dy * c - dx * n) * mix(ease(T.side_time), ease(T.loose_time));
       k.vx += along * c - across * n; k.vy += along * n + across * c;
     } else { // a cut kite swings down like a leaf: side to side, quick through the middle, hanging at each end
       k.free += DT; const p = k.free * T.leaf_rate + k.id;
@@ -358,8 +371,10 @@ window.SIM = (() => {
       const tx = clamp(B.tx, 12, 188), ty = clamp(B.ty, 12, 108), d = Math.hypot(tx - me.x, ty - me.y), need = Math.hypot(tx - me.ax, ty);
       want.steer = d < 6 ? 0 : steerTo(tx, ty);
       if (me.strain > 62) B.rest = true; else if (me.strain < T.bot_rest) B.rest = false; // out of a fight it never risks the string
-      if (me.line < need + 4 && d > 6) want.reel = T.dheel_rate;
-      else if (d > 6 && !B.rest && Math.abs(90 - want.steer * T.steer_range - me.hd) < 40) { want.reel = stroke; want.thumka = d > 18 && rnd() < 0.02; }
+      // Line let out takes the kite downwind, so it lets out enough to spare, then pulls across to where it wants to be.
+      const spare = 8 + 0.15 * Math.max(0, me.x - tx); if (me.line < need + 2) B.run = true; else if (me.line > need + spare || me.line > 135) B.run = false;
+      if (B.run && d > 6) want.reel = T.dheel_rate * (tx > me.x + 6 ? 1 : 0.4); // loose only when the wind goes its way
+      else if (d > 6 && !B.rest && Math.abs(diff(90 - want.steer * T.steer_range, me.hd)) < 40) { want.reel = stroke; want.thumka = d > 18 && rnd() < 0.02; }
     }
     B.q.push(want);
     const cmd = B.q.length > delay ? B.q.shift() : { reel: 0, steer: 0, thumka: false };
