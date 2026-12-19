@@ -51,6 +51,19 @@ window.CONFIG = {
   upar_bonus: { value: 1.25, min: 1, max: 1.5, step: 0.05 },
   upar_height: { value: 5, min: 0, max: 20, step: 1 },           // m
   crossings_max: { value: 1, min: 1, max: 3, step: 1 },          // 1 here: lapet (3) comes later
+  // Added after the second play ("very dull"): NOT in the docs
+  stroke_time: { value: 1.1, min: 0.2, max: 3, step: 0.1 },      // s of sliding one way before the string is hot
+  stroke_cold: { value: 0.35, min: 0, max: 1, step: 0.05 },      // bite of a fresh stroke, as a share of its speed
+  stroke_hot: { value: 1.4, min: 1, max: 2.5, step: 0.05 },      // bite of a hot one
+  dheel_bite: { value: 0.8,  min: 0.4, max: 1.2, step: 0.05 },   // running line is faster than pulled line, so it bites a little less
+  fray_after: { value: 40, min: 0, max: 120, step: 5 },          // s into a round when both strings start to fray
+  fray_max: { value: 2.5, min: 1, max: 5, step: 0.25 },          // damage x this, reached 30 s later
+  // Loose kites (lootna)
+  loot_first: { value: 5, min: 1, max: 60, step: 1 },            // s before the first one drifts in
+  loot_gap: { value: 14, min: 4, max: 60, step: 1 },             // s until the next, give or take a third
+  loot_reach: { value: 4.5, min: 1, max: 12, step: 0.5 },        // m from its tail to your kite or string
+  loot_time: { value: 8, min: 1, max: 20, step: 1 },             // s of fresh manjha for whoever catches it
+  loot_bite: { value: 1.35, min: 1, max: 2, step: 0.05 },        // how much better fresh manjha slides
   launch_protect: { value: 2, min: 0, max: 5, step: 0.5 },       // s
   // Wind (wind.md)
   base_wind: { value: 5, min: 3, max: 8, step: 0.25 },           // m/s at the rooftops
@@ -58,11 +71,16 @@ window.CONFIG = {
   gust_gap_max: { value: 15, min: 12, max: 30, step: 0.5 },      // s
   lull_chance: { value: 0.2, min: 0, max: 0.5, step: 0.05 },
   // The rival (no design doc yet: guessed)
-  bot_hunt_at: { value: 15, min: 0, max: 40, step: 1 },          // s before it hunts, round 1
+  bot_hunt_at: { value: 8, min: 0, max: 40, step: 1 },          // s before it hunts, round 1
   bot_delay: { value: 0.3, min: 0.1, max: 1, step: 0.05 },       // s of reaction, round 1
   bot_aim_error: { value: 16, min: 0, max: 60, step: 2 },        // degrees, round 1
   bot_overpull: { value: 0.14, min: 0, max: 0.5, step: 0.02 },   // chance a hard pull in a pench goes too far
   bot_sharpen: { value: 0.8, min: 0.4, max: 1, step: 0.05 },     // delay and error x this each round
+  bot_patience: { value: 1, min: 0.2, max: 3, step: 0.1 },       // s it stays with a stroke before changing
+  bot_greed: { value: 40, min: 0, max: 100, step: 5 },           // m from which it goes after a loose kite
+  bot_khench_1: { value: 0.2, min: 0, max: 1, step: 0.05 },      // chance it fights by pulling: round 1 lets line run,
+  bot_khench_2: { value: 0.85, min: 0, max: 1, step: 0.05 },     //   round 2 pulls,
+  bot_khench_3: { value: 0.5, min: 0, max: 1, step: 0.05 },      //   round 3 mixes both
   // The match (no design doc yet: guessed)
   wins_needed: { value: 2, min: 1, max: 5, step: 1 },
   anchor_gap: { value: 35, min: 15, max: 80, step: 5 },          // m between the two terraces
