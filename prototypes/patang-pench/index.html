@@ -157,7 +157,7 @@ function tone(freq, dur, type = 'square', vol = 0.3) {
 // ---- Sound follows the game (sound.js makes it) ---------------------------------------------------
 function soundscape() {
   const R = state.R, k = R.kites[0], P = R.pench, play = scene === 'play';
-  SOUND.frame({ on: play && k.attached, menu: scene === 'title', quiet: scene === 'pause', wind: play ? SIM.wind(R, k.x, k.y) : 5, flap: play ? 1 - k.tension : 0, reel: Math.abs(k.lineSpeed),
+  SOUND.frame({ air: tune.air_volume, on: play && k.attached, menu: scene === 'title', quiet: scene === 'pause', wind: play ? SIM.wind(R, k.x, k.y) : 5, flap: play ? 1 - k.tension : 0, reel: Math.abs(k.lineSpeed),
     slide: Math.max(R.kites[0].slide, R.kites[1].slide), edge: P.crossings.length ? P.edge || 0 : -1, fight: play ? state.fight : 0, cheer: play ? state.cheer : scene === 'results' ? 0.5 : 0 });
 }
 
