@@ -9,3 +9,95 @@
 #   date: 2026-01-31
 #   ships: true               # false for a file only the build uses
 #   placeholder: true         # until it is replaced; leave the line out otherwise
+- path: assets/sprites/you.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model fighter_kite.py (patang); jobs in assets/source/jobs.json, packed by assets/source/pack.py"
+  date: 2026-12-19
+  ships: false
+- path: assets/sprites/rival.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model fighter_kite.py (tukkal); jobs in assets/source/jobs.json, packed by assets/source/pack.py"
+  date: 2026-12-19
+  ships: false
+- path: assets/sprites/farKite.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model fighter_kite.py; jobs in assets/source/jobs.json, packed by assets/source/pack.py"
+  date: 2026-12-19
+  ships: false
+- path: assets/sprites/flyYou.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model rooftop_person.py; jobs in assets/source/jobs.json, packed by assets/source/pack.py"
+  date: 2026-12-19
+  ships: false
+- path: assets/sprites/flyRival.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model rooftop_person.py; jobs in assets/source/jobs.json, packed by assets/source/pack.py"
+  date: 2026-12-19
+  ships: false
+- path: assets/sprites/crowd.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model rooftop_person.py; jobs in assets/source/jobs.json, packed by assets/source/pack.py"
+  date: 2026-12-19
+  ships: false
+- path: assets/sprites/charkhi.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model charkhi.py; jobs in assets/source/jobs.json, packed by assets/source/pack.py"
+  date: 2026-12-19
+  ships: false
+- path: assets/sprites/house.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model pol_house.py; jobs in assets/source/jobs.json, packed by assets/source/pack.py"
+  date: 2026-12-19
+  ships: false
+- path: assets/sprites/front.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model pol_house.py; jobs in assets/source/jobs.json, packed by assets/source/pack.py"
+  date: 2026-12-19
+  ships: false
+- path: assets/sprites/houseFar.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model pol_house.py; jobs in assets/source/jobs.json, packed by assets/source/pack.py"
+  date: 2026-12-19
+  ships: false
+- path: assets/sprites/landmark.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model skyline.py; jobs in assets/source/jobs.json, packed by assets/source/pack.py"
+  date: 2026-12-19
+  ships: false
+- path: assets/sprites/cloud.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model skyline.py; jobs in assets/source/jobs.json, packed by assets/source/pack.py"
+  date: 2026-12-19
+  ships: false
+- path: assets/art.js
+  origin: code
+  tool: "assets/source/pack.py: the sprites above, embedded for the page"
+  date: 2026-12-19
+  ships: true
+- path: assets/source/batch.py
+  origin: code
+  tool: "written for this game: makes the sprites"
+  date: 2026-12-19
+  ships: false
+- path: assets/source/pack.py
+  origin: code
+  tool: "written for this game: makes the sprites"
+  date: 2026-12-19
+  ships: false
+- path: assets/source/jobs.json
+  origin: code
+  tool: "written for this game: makes the sprites"
+  date: 2026-12-19
+  ships: false
+- path: assets/font/Baloo2-latin.woff   # Latin letters only, with equal-width digits
+  origin: licensed
+  source: {vendor: "Ek Type", product: "Baloo 2", url: "https://github.com/google/fonts/tree/main/ofl/baloo2"}
+  licence: {id: OFL-1.1}
+  date: 2026-12-19
+  ships: true
+- path: assets/font/OFL.txt
+  origin: licensed
+  source: {vendor: "Ek Type", product: "Baloo 2", url: "https://github.com/google/fonts/tree/main/ofl/baloo2"}
+  licence: {id: OFL-1.1}
+  date: 2026-12-19
+  ships: true
