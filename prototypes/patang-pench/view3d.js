@@ -171,8 +171,12 @@ window.V3 = (() => {
   const HANDS = new T.Group(); HANDS.matrixAutoUpdate = false; scene3.add(HANDS);
   const palms = [1, -1].map(side => { const arm = { value: new T.Vector4(1, 0, 0, 0) }, m = new T.Mesh(G.hand, solid(0, 0.62, arm, 'hand')); m.matrixAutoUpdate = false; m.frustumCulled = false; m.renderOrder = -3; HANDS.add(m); return { m, arm, side, u: 0 }; });
   const hs = V(), hb = V(), hp = V(), hf = V(), ht = V(), hy = V();
+  function follow(p, v, to, w, dt) { // a hand has weight: it leaves softly, arrives softly and never jumps or overshoots
+    const e = Math.exp(-w * dt); for (const c of ['x', 'y', 'z']) { const d = p[c] - to[c], q = (v[c] + w * d) * dt; v[c] = (v[c] - w * q) * e; p[c] = to[c] + (d + q) * e; }
+  }
+  let upWas = null, upT = 1;
   const GRASP = [0.45, 0.35, 0.8]; // which way the back of the hand faces
-  const grabAt = palms.map((q, i) => { q.at = V(i ? -0.02 : 0.05, i ? -0.3 : -0.2, -0.7); return V(); }), hiAt = V(0.04, -0.2, -0.7), loAt = V(0, -0.3, -0.7);
+  const grabAt = palms.map((q, i) => { q.at = V(i ? -0.02 : 0.05, i ? -0.3 : -0.2, -0.7); q.v = V(); return V(); }), hiAt = V(0.04, -0.2, -0.7), loAt = V(0, -0.3, -0.7);
   /** Your hands go where your fingers go (MINE, index.html): reach up, take the string, pull it down past you, or hold it up and let it run. */
   function stepHands(dt, speed, pull, kite, roll) {
     const F = flyers[0], soft = r => 1 - Math.exp(-dt * r), s = (a, b, r) => a + (b - a) * soft(r), t = time.value, ar = W / H, k = Math.tan(eye.fov * SIM.RAD / 2) / 0.6, calm = CALM ? 0.3 : 1, live = scene === 'play' && !state.R.outcome;
@@ -181,17 +185,20 @@ window.V3 = (() => {
     hb.set(0.03 - look.vy * 0.03, -0.25 + Math.sin(t * 1.1) * 0.004 * calm - look.vp * 0.02, -0.7);
     hs.copy(kite).applyMatrix4(eye.matrixWorldInverse).divide(hf.set(k, k, 1)).sub(hb).normalize(); if (hs.z > -0.35) hs.z = -0.35; hs.normalize();
     const last = MINE.palms[0].t <= MINE.palms[1].t ? 0 : 1; // the hand that pulled last rests low, the other waits above it
+    const busy = live ? MINE.palms.findIndex(m => m.on) : -1, down = busy < 0 ? 0 : SIM.clamp((-0.02 - palms[busy].at.y) / 0.3, 0, 1);
     palms.forEach((q, i) => {
       const m = MINE.palms[i], on = live && m.on, to = grabAt[i];
-      if (on) { const up = 1 - m.y / H * 2, ny = up > -0.25 ? -0.25 + (up + 0.25) * 0.35 : up, z = lerp(0.78, 0.56, SIM.clamp((0.5 - ny) / 1.4, 0, 1)); to.set((m.x / W * 2 - 1) * 0.85 * 0.6 * ar * z, ny * 0.6 * z, -z); } else to.copy(hs).multiplyScalar(i === last ? -0.07 : 0.085).add(hb);
-      q.held = on ? (q.held || 0) + dt : 0; q.at.lerp(to, soft(on ? 40 : 8));
-      q.arm.value.x = s(q.arm.value.x, on ? (q.held < 0.07 ? 0.2 : 1 - 0.35 * m.open) : 1 - 0.2 * F.run, 26); // open to reach, shut to pull, loose while the line runs through
-      hp.copy(q.at); hp.y -= j * 0.06 * calm; hp.z += j * 0.05; hp.x += Math.sin(t * 31 + i) * 0.0016 * (F.run + pull * 0.6) * calm;
-      hf.copy(hp).sub(hy.set(q.side * 0.25 + q.at.x * 0.45, -0.44 + q.at.y * 0.2, -0.2)).normalize(); hy.set(q.side * GRASP[0], GRASP[1], GRASP[2]); hy.addScaledVector(hf, -hy.dot(hf)).normalize(); ht.crossVectors(hy, hf).multiplyScalar(-q.side); // a fist with the thumb up, its back to the side
+      if (on) { const up = 1 - m.y / H * 2, ny = up > -0.25 ? -0.25 + (up + 0.25) * 0.28 : up, z = lerp(0.78, 0.56, SIM.clamp((0.5 - ny) / 1.4, 0, 1)); to.set((m.x / W * 2 - 1) * 0.85 * 0.6 * ar * z, ny * 0.6 * z, -z); } else to.copy(hs).multiplyScalar(busy < 0 ? (i === last ? -0.07 : 0.085) : 0.03 + 0.15 * down).add(hb); // as one hand comes down, the other goes up the string to take it next
+      q.held = on ? (q.held || 0) + dt : 0; if (dt > 0) follow(q.at, q.v, to, on ? lerp(15, 46, Math.min(1, q.held / 0.18)) : 10, dt);
+      q.arm.value.x = s(q.arm.value.x, on ? (q.held < 0.07 ? 0.2 : 1 - 0.35 * m.open) : 1 - 0.2 * F.run, 16); // open to reach, shut to pull, loose while the line runs through
+      hp.copy(q.at); hp.y -= j * 0.06 * calm; hp.z += j * 0.05; hp.x += Math.sin(t * 19 + i) * 0.0009 * (F.run + pull * 0.6) * calm;
+      hf.copy(hp).sub(hy.set(q.side * 0.25 + q.at.x * 0.45, -0.44 + q.at.y * 0.2, -0.2)).normalize().addScaledVector(q.v, -0.09).normalize(); hy.set(q.side * GRASP[0] + q.v.x * 0.16, GRASP[1] + q.v.y * 0.16, GRASP[2]); // the wrist trails the arm a little
+      hy.addScaledVector(hf, -hy.dot(hf)).normalize(); ht.crossVectors(hy, hf).multiplyScalar(-q.side); // a fist with the thumb up, its back to the side
       hp.addScaledVector(ht, 0.024).addScaledVector(hy, 0.026).addScaledVector(hf, -0.1); q.m.matrix.makeBasis(ht, hy, hf).setPosition(hp); q.m.matrixWorldNeedsUpdate = true;
     });
     const [A, B] = palms, up = live && MINE.palms[0].on !== MINE.palms[1].on ? (MINE.palms[0].on ? A : B) : A.at.y > B.at.y ? A : B, low = up === A ? B : A; // the string comes down to the working hand, then to the other
-    hiAt.lerp(up.at, soft(34)); hp.copy(up.at); if (low.at.y < up.at.y - 0.03) hp.copy(low.at); else hp.y -= 0.05; loAt.lerp(hp, soft(20)); F.hi.copy(hiAt).applyMatrix4(HANDS.matrix); F.lo.copy(loAt).applyMatrix4(HANDS.matrix);
+    if (up !== upWas) { upWas = up; upT = 0; } upT += dt; const catchUp = lerp(9, 60, Math.min(1, upT / 0.22)); // the string is passed from hand to hand, it does not jump
+    hiAt.lerp(up.at, soft(catchUp)); hp.copy(up.at); if (low.at.y < up.at.y - 0.03) hp.copy(low.at); else hp.y -= 0.05; loAt.lerp(hp, soft(20)); F.hi.copy(hiAt).applyMatrix4(HANDS.matrix); F.lo.copy(loAt).applyMatrix4(HANDS.matrix);
     if (dt > 0) F.v = SIM.clamp((hiAt.y - F.was) / dt * 2, -6, 6); F.was = hiAt.y; HANDS.updateMatrixWorld(true);
   }
   function stepFlyer(i, dt, speed, pull, kite, roll) { // speed: line in (-) or out (+), m/s
@@ -334,6 +341,8 @@ window.V3 = (() => {
   }
   const sized = p => SIM.clamp(p.distanceTo(eye.position) * 0.125 * Math.tan(eye.fov * SIM.RAD / 2), 1.3, 5.4); // never too small to read
 
+  const farOff = k => SIM.clamp(Math.pow(36 / Math.max(14, Math.hypot(k.x - k.ax, k.y)), 0.85), 0.42, 1.45); // let it go and it gets small, pull it in and it fills the sky
+
   // ---- Strings: a glassy thread that keeps its width on screen ----------------------------------------------------
   const res = { value: new T.Vector2(1280, 720) };
   class Thread {
@@ -405,7 +414,14 @@ window.V3 = (() => {
   // A held string runs straight from the hand to the kite, hung with the bow of the rules; where two strings saw, both
   // press on one point and bend there.
   const sawAt = V(), sd = V(), sn = V(), sp = V(), press = [0, 0]; let uSaw = [0.5, 0.5];
-  const chord = (i, u, o) => { const k = state.R.kites[i], b = k.bow, g = Math.hypot(k.x - k.ax, k.y) || 1, w = 4 * u * (1 - u) * (0.8 + 0.4 * u) * b * 0.45; return o.lerpVectors(flyers[i].hi, kites[i].knot, u).add(sd.set(k.y / g * w, -Math.abs(k.x - k.ax) / g * w - 0.5 * u * (1 - u), 0)); };
+  const slack = [0, 1].map(() => ({ a: 0, v: 0 })); // how loose each string hangs, with a little spring: it sinks when line runs and snaps straight when pulled
+  const droop = V();
+  function stepSlack(i, dt) { const s = slack[i], k = state.R.kites[i], to = k.attached ? 1 - k.tension : 0, w = to > s.a ? 60 : 320; for (let n = 0; n < 3; n++) { const h = dt / 3; s.v += ((to - s.a) * w - s.v * 1.35 * Math.sqrt(w)) * h; s.a += s.v * h; } s.a = SIM.clamp(s.a, -0.15, 1.1); }
+  const chord0 = (i, u, o) => { const k = state.R.kites[i], b = k.bow, g = Math.hypot(k.x - k.ax, k.y) || 1, w = 4 * u * (1 - u) * (0.8 + 0.4 * u) * b * 0.45; return o.lerpVectors(flyers[i].hi, kites[i].knot, u).add(sd.set(k.y / g * w, -Math.abs(k.x - k.ax) / g * w - 0.5 * u * (1 - u), 0)); };
+  function chord(i, u, o) {
+    chord0(i, u, o); const q = slack[i].a, L = flyers[i].hi.distanceTo(kites[i].knot), t = time.value, h = 4 * u * (1 - u) * (0.2 + 0.85 * u); // one soft belly, a little fuller towards the kite
+    droop.set(Math.sin(u * 6.5 - t * 2.6 + i * 2) * 0.012, -0.034 - 0.01 * Math.sin(u * 9 - t * 3.4 + i), Math.sin(u * 5 - t * 2.1) * 0.01); return o.addScaledVector(droop, q * h * Math.min(L, 36));
+  }
   function meet(c, dt) { // where the two strings touch, between the two lines as you see them
     for (const i of [0, 1]) press[i] += ((c ? 1 : 0) - press[i]) * (c ? 1 - Math.exp(-dt * 16) : 1);
     if (!c) return; uSaw = [0, 1].map(i => SIM.clamp(along(state.R.kites[i].pts, c), 0.04, 0.97)); chord(0, uSaw[0], sawAt); sawAt.add(chord(1, uSaw[1], sp)).multiplyScalar(0.5);
@@ -543,7 +559,7 @@ window.V3 = (() => {
     let y0 = 9, y1 = -9, p0 = 9, p1 = -9; for (const q of pts) { const [y, p] = angles(q, eye.position); y0 = Math.min(y0, y); y1 = Math.max(y1, y); p0 = Math.min(p0, p); p1 = Math.max(p1, p); }
     const [my, mp] = angles(pts[0], eye.position); p0 = Math.min(p0 - 0.12, home ? (wide ? -0.13 : -0.1) : p0 - 0.16); p1 += 0.17; y0 -= wide ? 0.15 : 0.1; y1 += wide ? 0.2 : 0.14;
     const need = Math.max(Math.tan((p1 - p0) / 2), Math.tan(Math.min(1.2, (y1 - y0) / 2)) / ar), fov = SIM.clamp(2 * Math.atan(need) / SIM.RAD, wide ? 34 : 50, wide ? 66 : 80), vh = fov * SIM.RAD / 2, hh = Math.atan(Math.tan(vh) * ar);
-    const yaw = SIM.clamp((y0 + y1) / 2, my - hh * 0.68, my + hh * 0.68), pitch = SIM.clamp((p0 + p1) / 2, mp - vh * 0.62, mp + vh * 0.7);
+    const yaw = SIM.clamp((y0 + y1) / 2, my - hh * 0.68, my + hh * 0.68), pitch = SIM.clamp((p0 + p1) / 2, mp - vh * 0.54, home ? mp - vh * 0.3 : mp + vh * 0.1); // your kite flies above your hands, never behind them
     if (look.set) for (let n = 0; n < 3; n++) { const h = dt / 3; look.vy += ((yaw - look.yaw) * 13 - look.vy * 6.4) * h; look.vp += ((pitch - look.pitch) * 13 - look.vp * 6.4) * h; look.yaw += look.vy * h; look.pitch += look.vp * h; } else { look.yaw = yaw; look.pitch = pitch; look.vy = look.vp = 0; } // a head with weight
     if (!turn.held) { const q = Math.exp(-dt * 2.2); turn.x *= q; turn.y *= q; }
     look.bank += (SIM.clamp(look.vy * -0.09, -0.06, 0.06) * (CALM ? 0 : 1) - look.bank) * Math.min(1, dt * 4); look.fov += (fov - look.fov) * f * 0.8; look.set = true;
@@ -585,18 +601,18 @@ window.V3 = (() => {
     }
     if (play && R.outcome) { if (R.kites[1].free > 1.5) pts.splice(1, 1); else if (R.kites[0].free > 2.2) pts.splice(0, 1); }
     if (c) pts.push(bite.position); else if (play && R.outcome && state.cutT < 1.6) pts.push(bowl(R.outcome.x, R.outcome.y, bite.position));
-    if (play && !R.outcome) { const k = R.kites[0]; pts.push(bowl(fake[0].x + k.vx * 0.3, Math.max(4, fake[0].y + k.vy * 0.3), lead)); } // look where your kite is going
+    if (play && !R.outcome) { const k = R.kites[0]; pts.push(bowl(fake[0].x + k.vx * 0.3 * (1 - k.twirl), Math.max(4, fake[0].y + k.vy * 0.3 * (1 - k.twirl)), lead)); } // look where your kite is going
     watch(dt, pts, c || (play && R.outcome) ? 0.62 : 0, !(c || (play && R.outcome)));
     const slow = dt * (play ? Math.max(0.1, state.rate) : 1), live = scene === 'pause' ? 0 : slow;
     for (const i of [0, 1]) {
       const k = R.kites[i], K = kites[i], C = cloth[i], out = play ? (k.attached ? k.lineSpeed : 0) : Math.sin(t * 0.8 + i * 2) * 4;
-      pose(K.g, fake[i].x, fake[i].y, fake[i].hd, sized(K.pos) * (won || over ? 1.5 : 1), SIM.clamp(C.roll * 0.6, -0.4, 0.4), SIM.clamp(C.pitch * 0.6, -0.28, 0.3), flyers[i].hi, C.lx, C.ly); K.knot.set(0, 0.14, 0.5).applyMatrix4(K.g.matrixWorld);
+      pose(K.g, fake[i].x, fake[i].y, fake[i].hd, sized(K.pos) * (won || over ? 1.5 : play ? farOff(k) : 1), SIM.clamp(C.roll * 0.6, -0.4, 0.4), SIM.clamp(C.pitch * 0.7, -0.28, 0.45), flyers[i].hi, C.lx, C.ly); K.knot.set(0, 0.14, 0.5).applyMatrix4(K.g.matrixWorld);
       stepFlyer(i, live, out, play && k.attached ? k.pull * k.tension : 0.3, K.pos, play ? state.slide[i] * 1.6 : t * 2 * (i ? -1 : 1));
       const held = !play || k.attached, B = bridles[i]; B.m.visible = !K.gone && held && !(won && i) && !(over && !i); if (B.m.visible) B.set([a.set(0, 0.62, 0.02).applyMatrix4(K.g.matrixWorld), K.knot, b.set(0, -0.5, 0.02).applyMatrix4(K.g.matrixWorld)]);
       const wind = play ? SIM.wind(R, fake[i].x, fake[i].y) : 6; for (const q of K.tails) { q.m.visible = !K.gone; if (!K.gone) q.step(K.g, live, wind, t); }
       if (live > 0) waves[i].step(live, play ? k.tension : 0.75, flyers[i].v * 0.055 * (CALM ? 0.3 : 1), (CALM ? 3 : 8) * (1.5 - (play ? k.tension : 0.6)) * air.value, play && !CALM ? SIM.clamp((k.strain - 45) / 55, 0, 1) : 0, c ? along(k.pts, c) : -1, CALM ? 0 : 1 + Math.min(4, k.slide * 0.3), c ? (i ? -0.5 : 0.5) : 0);
     }
-    if (play) meet(c, dt); if (c) bite.position.copy(sawAt);
+    if (play) { for (const i of [0, 1]) stepSlack(i, live); meet(c, dt); } if (c) bite.position.copy(sawAt);
     for (const i of [0, 1]) { // strings
       const k = R.kites[i], L = lines[i], u = L.u; trails[i].m.visible = false; if ((play && !k.attached) || (won && i) || (over && !i)) { L.m.visible = false; continue; }
       if (play) {
@@ -649,5 +665,5 @@ window.V3 = (() => {
     drawShouts(); if (R.outcome && state.cutT < 0.14 && !CALM) { ctx.fillStyle = `rgba(255,255,255,${0.55 * (1 - state.cutT / 0.14)})`; ctx.fillRect(0, 0, W, H); }
   }
   fit3();
-  return { on: true, can: true, chip, get level() { return level; }, set level(v) { level = Math.min(3, v); }, get busy() { return busy; }, draw: draw3, over, fit: fit3, burst, event, still, waves, flyers, spot, toScreen, eye, gl, kites, look, turn, sun, hemi, domeU, palms, HANDS, GRASP, DAY, scene3, get composer() { return composer; }, hide() { canvas3.style.display = 'none'; } };
+  return { on: true, can: true, chip, get level() { return level; }, set level(v) { level = Math.min(3, v); }, get busy() { return busy; }, draw: draw3, over, fit: fit3, burst, event, still, waves, flyers, spot, toScreen, eye, gl, kites, look, turn, sun, hemi, domeU, palms, HANDS, GRASP, hands: palms, DAY, scene3, get composer() { return composer; }, hide() { canvas3.style.display = 'none'; } };
 })();
