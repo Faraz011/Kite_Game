@@ -81,7 +81,6 @@ window.SOUND = (() => {
     open, frame,
     thumka: play(() => { note(at(), 260, 620, 0.16, 0.3, 'triangle'); hiss(at(), 1600, 1, 0.12, 0.3); }),
     tug: play(p => { note(at(), 120, 70, 0.14, 0.35 * p, 'triangle'); hiss(at(), 2200, 1.5, 0.07, 0.25 * p); }),
-    flip: play(() => { hiss(at(), 900, 1.2, 0.2, 0.35); note(at(), 620, 420, 0.14, 0.14, 'sine'); }),
     touch: play(() => { note(at(), 180, 90, 0.3, 0.5, 'sine'); note(at(), 1300, 900, 0.25, 0.12, 'sawtooth'); hiss(at(), 3000, 3, 0.15, 0.3); }),
     warn: play(() => { note(at(), 880, 880, 0.1, 0.2, 'square'); note(at(0.13), 880, 880, 0.1, 0.2, 'square'); }),
     hot: play(() => { note(at(), 700, 1500, 0.22, 0.12, 'sawtooth'); hiss(at(), 4200, 3, 0.2, 0.2); }),

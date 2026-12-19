@@ -1,20 +1,20 @@
 // PROTOTYPE - NOT FOR PRODUCTION
 // Question: Does spin-and-pull feel good on a phone, and is out-sliding a bot's string fun?
 // Date: 2026-12-19
-// The 3D view: you stand on your terrace behind your flyer, and the sky is a huge bowl in front of you.
+// The 3D view: you stand on your terrace with the string in your own hands, and the sky is a huge bowl in front of you.
 // The rules stay flat (x along the wind, y up); bowl() bends that flat sky into 3D, the same way for
 // both strings, so two strings that cross in the rules also cross here. Looks only.
-// Models: assets/meshes.js, baked from Blender. The panels and words are still drawn on the 2D canvas on top.
+// Models: assets/meshes.js, baked from Blender. Surfaces and skies: assets/real.js, from CC0 photographs. The panels and words are still drawn on the 2D canvas on top.
 'use strict';
 window.V3 = (() => {
   const off = { on: false, can: false, draw() {}, over() {}, fit() {}, burst() {}, hide() {}, event() {}, still() {} };
-  if (!window.THREE || !window.MESH || params.get('view') === '2d') return off;
+  if (!window.THREE || !window.MESH || !window.REAL || params.get('view') === '2d') return off;
   const T = THREE, canvas3 = document.createElement('canvas');
   let gl;
   try { gl = new T.WebGLRenderer({ canvas: canvas3, antialias: true, powerPreference: 'high-performance' }); } catch { return off; }
   canvas3.id = 'sky'; canvas.before(canvas3);
-  gl.toneMapping = T.NeutralToneMapping; gl.shadowMap.enabled = !CHEAP; gl.shadowMap.type = T.PCFShadowMap; gl.shadowMap.autoUpdate = false;
-  const scene3 = new T.Scene(), eye = new T.PerspectiveCamera(62, 16 / 9, 0.2, 900);
+  gl.toneMapping = T.ACESFilmicToneMapping; gl.shadowMap.enabled = !CHEAP; gl.shadowMap.type = T.PCFShadowMap; gl.shadowMap.autoUpdate = false;
+  const scene3 = new T.Scene(), eye = new T.PerspectiveCamera(62, 16 / 9, 0.08, 900);
   const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), C = c => new T.Color(c);
   const FLOOR = -1.32, WS = 0.55, time = { value: 0 }, air = { value: 1 }, lamps = { value: 0 };
   let frames = 0, busy = true;
@@ -32,42 +32,69 @@ window.V3 = (() => {
 
   // ---- Baked meshes ---------------------------------------------------------------------------------------
   const bytes = s => { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };
-  function geometry(m) {
+  function smoothed(g, m, pose) { // the normals of another pose, shared by corners that meet
+    const P = g.attributes[pose], Q = g.attributes.position, ix = new (m.wide ? Uint32Array : Uint16Array)(bytes(m.i).buffer), key = i => `${Q.getX(i).toFixed(4)},${Q.getY(i).toFixed(4)},${Q.getZ(i).toFixed(4)}`, sum = new Map(), a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3(), o = new Float32Array(P.count * 3);
+    for (let i = 0; i < ix.length; i += 3) { a.fromBufferAttribute(P, ix[i]); b.fromBufferAttribute(P, ix[i + 1]).sub(a); c.fromBufferAttribute(P, ix[i + 2]).sub(a); b.cross(c); for (let j = 0; j < 3; j++) { const k = key(ix[i + j]), v = sum.get(k) || sum.set(k, new T.Vector3()).get(k); v.add(b); } }
+    for (let i = 0; i < P.count; i++) { const v = sum.get(key(i)); if (v) a.copy(v).normalize().toArray(o, i * 3); } return new T.BufferAttribute(o, 3);
+  }
+  function geometry(m, two) {
     const g = new T.BufferGeometry();
     const f = (s, D, k) => { const q = new D(bytes(s).buffer), o = new Float32Array(q.length); for (let i = 0; i < q.length; i++) o[i] = q[i] * k; return new T.BufferAttribute(o, 3); };
     m.p.forEach((p, i) => g.setAttribute(i ? 'pose' + i : 'position', f(p, Int16Array, m.s / 32767)));
     g.setAttribute('normal', f(m.nor, Int8Array, 1 / 127));
     const c = new T.InterleavedBuffer(bytes(m.col), 4);
     g.setAttribute('color', new T.InterleavedBufferAttribute(c, 3, 0, true)); g.setAttribute('flag', new T.InterleavedBufferAttribute(c, 1, 3, true));
+    if (two) g.setAttribute('nor1', smoothed(g, m, 'pose1'));
     g.setIndex(new T.BufferAttribute(new (m.wide ? Uint32Array : Uint16Array)(bytes(m.i).buffer), 1)); return g;
   }
   const DECODE = 'diffuseColor.rgb*=pow(max(vColor.rgb,0.),vec3(2.2));'; // the baked colours are stored the way a screen shows them
-  function bend(s, poses, lit, arm) {
+  // Photographed surfaces, laid over the models from three sides (no seams to unwrap), tinted by the baked colours.
+  const photo = (uri, color) => { const t = new T.TextureLoader().load(uri, () => { gl.shadowMap.needsUpdate = true; }); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = CHEAP ? 1 : 8; if (color) t.colorSpace = T.SRGBColorSpace; return t; };
+  const SURF = {}; for (const n of ['concrete', 'stain', 'paint', 'brick']) { SURF['u_' + n] = { value: photo(REAL[n], true) }; if (n !== 'stain') SURF['u_' + n + 'N'] = { value: photo(REAL[n + 'N'], false) }; }
+  const SURF_HEAD = 'uniform sampler2D u_concrete,u_stain,u_paint,u_brick,u_concreteN,u_paintN,u_brickN; varying vec3 vNw; varying vec2 vSeat;\n';
+  const SURF_COLOR = house => `
+    
+    vec3 an=abs(vNw), q=vHome; bool top=an.y>.62; vec2 uv=top?q.xz:(an.x>an.z?q.zy:q.xy); float id=fract(sin(dot(floor(vSeat*3.),vec2(12.99,78.23)))*43758.5), bare=${house ? 'step(.58,id)*step(an.z,an.x)' : '0.'};
+    vec3 sc=diffuseColor.rgb; float lum=dot(sc,vec3(.3,.6,.1)); sc=mix(vec3(lum)*vec3(1.04,1.,.93),sc,top?.4:${house ? '.5' : '.62'});
+    if(top) sc*=texture2D(u_concrete,uv*.31).rgb/.36;
+    else { vec3 pl=sc*mix(texture2D(u_stain,uv*.2+id).rgb/.47,texture2D(u_paint,uv*.34+id).rgb/.53,step(.35,fract(id*7.))); sc=mix(pl,texture2D(u_brick,uv*.4).rgb*clamp(.25+lum*1.6,.2,1.15),bare); }
+    float dirt=texture2D(u_stain,uv*vec2(.061,.043)+id).g; sc*=mix(.6,1.08,smoothstep(.22,.6,dirt)); diffuseColor.rgb=sc*(1.-vFlag)+diffuseColor.rgb*vFlag*.35;`;
+  const SURF_NORMAL = `
+    { vec2 nt=(top?texture2D(u_concreteN,uv*.31).xy:mix(texture2D(u_paintN,uv*.34+id).xy,texture2D(u_brickN,uv*.4).xy,bare))*2.-1.; nt*=top?1.1:.9;
+      vec3 wn=normalize(vNw)+(top?vec3(nt.x,0.,-nt.y):an.x>an.z?vec3(0.,nt.y,nt.x):vec3(nt.x,nt.y,0.)); normal=normalize((viewMatrix*vec4(wn,0.)).xyz); }`;
+  function bend(s, poses, lit, arm, kind) {
     s.uniforms.uT = time; s.uniforms.uLamps = lamps; if (arm) s.uniforms.uArm = arm;
-    const move = poses === 4 ? 'transformed=position*uArm.x+pose1*uArm.y+pose2*uArm.z+pose3*uArm.w;' : poses === 3 ? 'float q=.5+.5*sin(uT*(7.+who.x)+who.x*9.); vec3 up=mix(pose1,pose2,q); transformed=mix(position,up,who.y); transformed.y+=abs(sin(uT*(5.+who.x)+who.x*7.))*.16*who.y; transformed.x+=sin(uT*1.6+who.x*9.)*.03*position.y;'
+    if (['house', 'far', 'own'].includes(kind)) Object.assign(s.uniforms, SURF); const real = ['house', 'far', 'own'].includes(kind), hand = kind === 'hand';
+    const move = hand ? 'transformed=mix(position,pose1,uArm.x);' : poses === 4 ? 'transformed=position*uArm.x+pose1*uArm.y+pose2*uArm.z+pose3*uArm.w;' : poses === 3 ? 'float q=.5+.5*sin(uT*(7.+who.x)+who.x*9.); vec3 up=mix(pose1,pose2,q); transformed=mix(position,up,who.y); transformed.y+=abs(sin(uT*(5.+who.x)+who.x*7.))*.16*who.y; transformed.x+=sin(uT*1.6+who.x*9.)*.03*position.y;'
       : poses === 2 ? 'transformed=mix(position,pose1,.5-.5*sin(uT*5.+who.x));' : '';
-    s.vertexShader = 'uniform float uT; attribute float flag; varying float vFlag; varying vec3 vHome;\n' + (poses > 1 ? 'attribute vec3 pose1; attribute vec2 who;\n' : '') + (poses > 2 ? 'attribute vec3 pose2;\n' : '') + (poses > 3 ? 'attribute vec3 pose3; uniform vec4 uArm;\n' : '')
+    s.vertexShader = 'uniform float uT; attribute float flag; varying float vFlag; varying vec3 vHome;\n' + (real ? 'varying vec3 vNw; varying vec2 vSeat;\n' : '') + (hand ? 'attribute vec3 pose1, nor1; uniform vec4 uArm;\n' : '') + (poses > 1 ? 'attribute vec3 pose1; attribute vec2 who;\n' : '') + (poses > 2 ? 'attribute vec3 pose2;\n' : '') + (poses > 3 ? 'attribute vec3 pose3; uniform vec4 uArm;\n' : '')
       + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         vFlag=flag; ${move}
         vec4 home=vec4(transformed,1.);
         #ifdef USE_INSTANCING
           home=instanceMatrix*home;
         #endif
-        vHome=home.xyz;`);
+        vHome=home.xyz;${real ? `
+        vNw=objectNormal; vSeat=vec2(.7);
+        #ifdef USE_INSTANCING
+          vNw=mat3(instanceMatrix)*objectNormal; vSeat=instanceMatrix[3].xz;
+        #endif` : ''}`);
+    if (hand) s.vertexShader = s.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 objectNormal=normalize(mix(normal,nor1,uArm.x)+vec3(0.,1e-5,0.));');
     if (!lit) return;
-    s.fragmentShader = 'uniform float uLamps; varying float vFlag; varying vec3 vHome;\n' + s.fragmentShader.replace('#include <color_fragment>', DECODE)
+    s.fragmentShader = 'uniform float uLamps; varying float vFlag; varying vec3 vHome;\n' + (real ? SURF_HEAD : '') + s.fragmentShader.replace('#include <color_fragment>', DECODE + (real ? SURF_COLOR(kind !== 'own') : ''))
+      .replace('#include <normal_fragment_maps>', real && kind !== 'far' ? SURF_NORMAL : '')
       .replace('#include <emissivemap_fragment>', 'float lit=fract(sin(dot(floor(vHome/vec3(1.7,3.2,4.)),vec3(12.99,78.23,37.7)))*43758.5); totalEmissiveRadiance+=vFlag*uLamps*step(.32,lit)*vec3(1.,.52,.18)*(1.1+lit*1.6);');
   }
   // One material for everything baked: its colours are in the mesh. Windows glow at night; people blend between poses.
-  function solid(poses = 0, rough = 0.82, arm = null) {
+  function solid(poses = 0, rough = 0.88, arm = null, kind = '') {
     const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: rough, metalness: 0 });
-    m.onBeforeCompile = s => bend(s, poses, true, arm); m.customProgramCacheKey = () => 'solid' + poses; return m;
+    m.onBeforeCompile = s => bend(s, poses, true, arm, kind); m.customProgramCacheKey = () => 'solid' + poses + kind; return m;
   }
   const depthOf = (poses, arm) => { const m = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }); m.onBeforeCompile = s => bend(s, poses, false, arm); m.customProgramCacheKey = () => 'depth' + poses; return m; };
-  const G = {}; for (const [n, m] of Object.entries(MESH)) G[n] = geometry(m.sticks || m);
+  const G = {}; for (const [n, m] of Object.entries(MESH)) G[n] = geometry(m.sticks || m, n === 'hand');
   const at = new T.Object3D();
-  function many(name, list, poses = 0, shadow = true) { // list: [x, y, z, turn, scale, height scale]
-    const g = poses ? G[name].clone() : G[name], m = new T.InstancedMesh(g, solid(poses), list.length);
+  function many(name, list, poses = 0, shadow = true, kind = '') { // list: [x, y, z, turn, scale, height scale]
+    const g = poses ? G[name].clone() : G[name], m = new T.InstancedMesh(g, solid(poses, 0.88, null, kind), list.length);
     list.forEach(([x, y, z, r = 0, s = 1, h = s], i) => { at.position.set(x, y, z); at.rotation.set(0, r, 0); at.scale.set(s, h, s); at.updateMatrix(); m.setMatrixAt(i, at.matrix); });
     if (poses) {
       g.setAttribute('who', new T.InstancedBufferAttribute(new Float32Array(list.flatMap((_, i) => [hash(i * 3.3 + name.length) * 1.7, 0])), 2));
@@ -77,13 +104,28 @@ window.V3 = (() => {
   }
 
   // ---- The city -------------------------------------------------------------------------------------------
-  const crowd = [], lampAt = [], rivalHand = bowl(70 + tune.anchor_gap, 0, V()), RT = 0.35;
-  const foot = (h, r) => [h.x - (0.34 * Math.cos(r) + 0.4 * Math.sin(r)), h.y + FLOOR, h.z - (-0.34 * Math.sin(r) + 0.4 * Math.cos(r))];
+  const crowd = [], lampAt = [], roofs = [], rivalHand = bowl(70 + tune.anchor_gap, 0, V()), RT = 0.35;
+  // What really stands on an Indian roof: black water tanks, stair rooms, aerials.
+  function clutter() {
+    const plain = (g, col) => { const n = g.attributes.position.count, k = C(col), c = new Float32Array(n * 3); for (let i = 0; i < n; i++) { c[i * 3] = k.r ** (1 / 2.2); c[i * 3 + 1] = k.g ** (1 / 2.2); c[i * 3 + 2] = k.b ** (1 / 2.2); } g.setAttribute('color', new T.BufferAttribute(c, 3)); g.setAttribute('flag', new T.BufferAttribute(new Float32Array(n), 1)); return g; };
+    const prof = [[0.62, 0], [0.62, 0.36], [0.57, 0.4], [0.62, 0.44], [0.62, 0.84], [0.5, 1.02], [0.24, 1.1], [0.24, 1.18], [0, 1.2]].map(([x, y]) => new T.Vector2(x, y));
+    const tank = plain(new T.LatheGeometry(prof, 10), '#17181b'), room = plain(new T.BoxGeometry(2.6, 2.3, 2.4).translate(0, 1.15, 0), '#c9bda8'), slab = plain(new T.BoxGeometry(3, 0.14, 2.8).translate(0, 2.37, 0), '#a89f92'), tanks = [], rooms = [], wires = [];
+    roofs.forEach(([x, y, z, i], n) => {
+      const r = k => hash(i * 2.7 + k + n * 0.31), back = z - 2.1, side = r(1) > 0.5 ? 1 : -1; if (r(2) > 0.42 && n) rooms.push([x + side * 2.9, y, back, 0, 1, 0.85 + r(3) * 0.35]);
+      if (r(4) > 0.35) tanks.push([x - side * (2 + r(5) * 1.6), y + 0.05, back + r(6), 0, 0.8 + r(7) * 0.35]); if (r(8) > 0.75) tanks.push([x - side * 0.4, y + 0.05, back - 0.1, 0, 0.75]);
+      if (r(9) > 0.55) { const X = x + side * 1.2, Y = y + 2.6 + r(10) * 2, Z = back + 0.4; wires.push(X, y, Z, X, Y, Z, X - 0.7, Y, Z, X + 0.7, Y, Z); for (const q of [-0.6, -0.3, 0, 0.3, 0.6]) wires.push(X + q, Y, Z - 0.3, X + q, Y, Z + 0.3); }
+    });
+    const put = (g, all, rough, kind) => { for (let k = 0; k < 4; k++) { const l = byNear(all.filter(p => part(p[0], p[2]) === k)); if (!l.length) continue; const m = new T.InstancedMesh(g, solid(0, rough, null, kind), l.length); l.forEach(([x, y, z, t, s, h = s], i) => { at.position.set(x, y, z); at.rotation.set(0, t, 0); at.scale.set(s, h, s); at.updateMatrix(); m.setMatrixAt(i, at.matrix); }); m.castShadow = m.receiveShadow = !k; scene3.add(m); } };
+    put(tank, tanks, 0.45, ''); put(room, rooms, 0.9, 'house'); put(slab, rooms, 0.9, 'house');
+    const w = new T.BufferGeometry(); w.setAttribute('position', new T.Float32BufferAttribute(wires, 3)); scene3.add(new T.LineSegments(w, new T.LineBasicMaterial({ color: '#3b3a3c' })));
+  }
+  // The city is drawn in four parts (ahead, right, left, behind), so what you do not face costs nothing, and nearest first, so what is hidden costs little.
+  const part = (x, z) => z < 3 && Math.abs(x) < 60 - z ? 0 : Math.abs(x) > z ? (x > 0 ? 1 : 2) : 3, byNear = l => l.sort((a, b) => a[0] * a[0] + a[2] * a[2] - b[0] * b[0] - b[2] * b[2]);
   (() => {
-    const near = [[], [], [], [], [], []], far = [[], [], [], [], [], []], people = [[], [], [], [], [], []];
+    const near = [[], [], [], [], [], []], far = Array.from({ length: 24 }, () => []), people = [[], [], [], [], [], []];
     const person = (x, y, z, turn, s = 1) => people[Math.floor(hash(x * 3.1 + z * 7.7) * 6)].push([x, y, z, turn, s]);
-    const house = (x, roof, z, i, close) => {
-      const s = close ? 1 : 1 + hash(i + 9) * 0.5; (close ? near : far)[mod(i * 5 + 1, 6)].push([x, roof - 7.2 * s, z, 0, 1, s]);
+    const house = (x, roof, z, i, close, turn = 0) => {
+      const s = close ? 1 : 1 + hash(i + 9) * 0.5; roofs.push([x, roof, z, i]); (close ? near : far)[(close ? 0 : part(x, z) * 6) + mod(i * 5 + 1, 6)].push([x, roof - 7.2 * s, z, turn, 1, s]);
       if (close) for (let j = 0; j < 10; j++) lampAt.push([x - 4.7 + j * 1.044, roof + 0.62 + 0.1 * Math.abs(Math.sin(j * 1.05)), z + 2.75, i + j]);
     };
     const R = rivalHand, rf = R.y + FLOOR; house(R.x, rf, R.z - 0.7, 3, true);
@@ -100,27 +142,67 @@ window.V3 = (() => {
         if (r < 4) for (let j = 0; j < (r < 2 ? 3 : 1); j++) if (hash(i * 3 + j) > 0.3) person(x - 3 + j * 2.9 + hash(i + j) * 1.3, roof, Z - 0.6 + hash(i + j + 2) * 1.1, -x * 0.03 + (hash(i * 2 + j) - 0.5) * 1.6);
       }
     }
-    near.forEach((l, i) => l.length && many('house' + i, l)); far.forEach((l, i) => l.length && many('far' + i, l, 0, false));
+    for (let a = -9; a <= 9; a++) for (let b = 0; b < 8; b++) { // the city goes on beside and behind you, for when you look round
+      const i = 2000 + a * 41 + b, x = a * 10.4 + (b % 2) * 2, z = 5 + b * 10.4; if ((Math.abs(x) < 22 && z < 24) || hash(i + 71) < 0.08) continue;
+      house(x, -2.4 - hash(i) * 2.2 + (b > 3 ? hash(i + 3) * 2 : 0), z, i, false, Math.abs(x) > z ? -Math.sign(x) * Math.PI / 2 : Math.PI); if (b < 4 && Math.abs(a) < 5 && hash(i * 3) > 0.4) person(x, roofs[roofs.length - 1][1], z, hash(i) * 6);
+    }
+    near.forEach((l, i) => l.length && (many('house' + i, byNear(l), 0, true, 'house').renderOrder = -1)); far.forEach((l, i) => l.length && many('far' + i % 6, byNear(l), 0, false, 'far'));
+    clutter();
     for (const p of [[-5.7, -2.3, 2.75], [-4.2, 0.2, 2.5], [4.0, -1.9, -2.75], [5.3, -0.7, -2.3]]) person(p[0], FLOOR, p[1], p[2], 1.02); // your family
-    people.forEach((l, i) => l.length && crowd.push(many('crowd' + i, l, 3)));
+    const close3 = p => Math.hypot(p[0], p[2]) < 17; people.forEach((all, i) => { for (const [n, l] of [['man', all.filter(close3)], ['mini', all.filter(p => !close3(p))]]) if (l.length) crowd.push(many(n + i, l, 3, n === 'man')); });
     const land = { temple: [[-46, -13, -104, 0.25, 2.9], [62, -13, -150, -0.2, 3]], dome: [[34, -13, -118, -0.2, 2.7]], clock: [[-12, -13, -92, 0.1, 2.2]], palm: [] };
     for (let i = 0; i < 26; i++) land.palm.push([(hash(i + 800) - 0.5) * 190, -13, -34 - hash(i + 820) * 110, (hash(i) - 0.5) * 0.6, 1.15 + hash(i + 840) * 0.7]);
     for (const [n, l] of Object.entries(land)) many(n, l, 0, false).material.side = T.DoubleSide;
-    const t = new T.Mesh(G.terrace, solid(0, 0.7)); t.position.y = FLOOR; t.castShadow = t.receiveShadow = true; scene3.add(t);
-    const ground = new T.Mesh(new T.PlaneGeometry(1400, 1400), new T.MeshStandardMaterial({ color: '#8d6f5c', roughness: 1 })); ground.rotation.x = -Math.PI / 2; ground.position.y = -13; scene3.add(ground);
+    const t = new T.Mesh(G.terrace, solid(0, 0.8, null, 'own')); t.position.y = FLOOR; t.castShadow = t.receiveShadow = true; t.renderOrder = -2; scene3.add(t);
+    const ground = new T.Mesh(new T.PlaneGeometry(1400, 1400), new T.MeshStandardMaterial({ color: '#6d655c', roughness: 1 })); ground.rotation.x = -Math.PI / 2; ground.position.y = -13; scene3.add(ground);
   })();
   // The flyers work the string for real: hand over hand on a pull, open hands when the line runs, and a child holds the charkhi.
   const FACE = [Math.PI, RT];
-  const GRIPS = [[[0.44, -0.42, 1.62], [-0.22, -0.50, 1.18], 0, 0], [[0.42, -0.42, 2.10], [-0.60, -0.12, 0.98], -8, 9], [[0.62, -0.10, 0.98], [-0.40, -0.42, 2.08], -8, -9], [[0.44, -0.52, 1.98], [-0.36, -0.52, 1.88], 9, 0]] // the same numbers as rooftop_person.py, pose "reel"
-    .map(([r, l, lean, twist]) => [r, l].map(([x, y, z]) => { const a = lean * SIM.RAD, b = twist * SIM.RAD, Y = y * Math.cos(a) - z * Math.sin(a), Z = y * Math.sin(a) + z * Math.cos(a); return V(x * Math.cos(b) - Y * Math.sin(b), Z, -(x * Math.sin(b) + Y * Math.cos(b))); }));
-  const flyers = ['fly_you', 'fly_rival'].map((n, i) => {
-    const h = i ? rivalHand : V(), f = foot(h, FACE[i]), arm = { value: new T.Vector4(1, 0, 0, 0) }, m = new T.Mesh(G[n], solid(4, 0.82, arm)); m.customDepthMaterial = depthOf(4, arm); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.position.set(...f); m.rotation.order = 'YXZ'; scene3.add(m);
-    const side = i ? 1 : 1, hx = f[0] + 1.22 * side, hz = f[2] - 0.22, turn = Math.atan2(h.x - hx, h.z - hz); many(i ? 'firki_rival' : 'firki_you', [[hx, f[1], hz, turn, 1.12]], 2); // the child with the charkhi
-    const reel = new T.Mesh(G[i ? 'reel_rival' : 'reel_you'], solid(0, 0.5)); reel.castShadow = true; reel.scale.setScalar(0.47); reel.rotation.order = 'YXZ'; reel.position.set(hx + Math.sin(turn) * 0.43, f[1] + 0.93, hz + Math.cos(turn) * 0.43); reel.rotation.y = turn; scene3.add(reel);
+  const GRIPS = [[[0.12, 1.42, 0.36], [-0.08, 1.12, 0.30]], [[0.10, 1.66, 0.36], [-0.20, 0.95, 0.12]], [[0.22, 0.95, 0.10], [-0.08, 1.64, 0.36]], [[0.14, 1.55, 0.42], [-0.14, 1.48, 0.42]]].map(p => p.map(q => V(...q))); // the same numbers as people3d.py, REEL
+  const flyers = [0, 1].map(i => { // 0 is you, seen as two hands; 1 is the rival
+    const h = i ? rivalHand : V(), r = FACE[i], f = [h.x - 0.02 * Math.cos(r) - 0.33 * Math.sin(r), h.y + FLOOR, h.z + 0.02 * Math.sin(r) - 0.33 * Math.cos(r)], arm = { value: new T.Vector4(1, 0, 0, 0) }; let m = new T.Object3D();
+    if (i) { m = new T.Mesh(G.man_fly, solid(4, 0.88, arm)); m.customDepthMaterial = depthOf(4, arm); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; scene3.add(m); } m.position.set(...f); m.rotation.order = 'YXZ';
+    const hx = i ? f[0] + 1.1 : 1.75, hz = i ? f[2] - 0.2 : -1.35, turn = Math.atan2(h.x - hx, h.z - hz); many('kid_reel', [[hx, f[1], hz, turn, 1]], 2); // the child with the charkhi
+    const reel = new T.Mesh(G[i ? 'reel_rival' : 'reel_you'], solid(0, 0.5)); reel.castShadow = true; reel.scale.setScalar(0.34); reel.rotation.order = 'YXZ'; reel.position.set(hx + Math.sin(turn) * 0.37, f[1] + 0.8, hz + Math.cos(turn) * 0.37); reel.rotation.y = turn; scene3.add(reel);
     return { m, arm, reel, ph: i * 2, run: 0, haul: 0, jerk: 0, hi: V(), lo: V(), was: 0, v: 0, turn: FACE[i] };
   });
   const r2 = V(), l2 = V();
+  // Your own hands: they live in front of the camera and work the string that runs up out of them.
+  const HANDS = new T.Group(); HANDS.matrixAutoUpdate = false; scene3.add(HANDS);
+  const palms = [1, -1].map(side => { const arm = { value: new T.Vector4(1, 0, 0, 0) }, m = new T.Mesh(G.hand, solid(0, 0.62, arm, 'hand')); m.matrixAutoUpdate = false; m.frustumCulled = false; m.renderOrder = -3; HANDS.add(m); return { m, arm, side, u: 0 }; });
+  const hs = V(), hb = V(), hp = V(), hf = V(), ht = V(), hy = V();
+  function follow(p, v, to, w, dt) { // a hand has weight: it leaves softly, arrives softly and never jumps or overshoots
+    const e = Math.exp(-w * dt); for (const c of ['x', 'y', 'z']) { const d = p[c] - to[c], q = (v[c] + w * d) * dt; v[c] = (v[c] - w * q) * e; p[c] = to[c] + (d + q) * e; }
+  }
+  let upWas = null, upT = 1;
+  const GRASP = [0.45, 0.35, 0.8]; // which way the back of the hand faces
+  const grabAt = palms.map((q, i) => { q.at = V(i ? -0.02 : 0.05, i ? -0.3 : -0.2, -0.7); q.v = V(); return V(); }), hiAt = V(0.04, -0.2, -0.7), loAt = V(0, -0.3, -0.7);
+  /** Your hands go where your fingers go (MINE, index.html): reach up, take the string, pull it down past you, or hold it up and let it run. */
+  function stepHands(dt, speed, pull, kite, roll) {
+    const F = flyers[0], soft = r => 1 - Math.exp(-dt * r), s = (a, b, r) => a + (b - a) * soft(r), t = time.value, ar = W / H, k = Math.tan(eye.fov * SIM.RAD / 2) / 0.6, calm = CALM ? 0.3 : 1, live = scene === 'play' && !state.R.outcome;
+    F.run = s(F.run, SIM.clamp(speed / 2, 0, 1), 10); F.jerk = Math.max(0, F.jerk - dt * 4.5); F.reel.rotation.x = roll; const j = F.jerk * F.jerk;
+    HANDS.matrix.copy(eye.matrixWorld).scale(hp.set(k, k, 1)); HANDS.matrixWorldNeedsUpdate = true; // drawn as if the view never zoomed
+    hb.set(0.03 - look.vy * 0.03, -0.25 + Math.sin(t * 1.1) * 0.004 * calm - look.vp * 0.02, -0.7);
+    hs.copy(kite).applyMatrix4(eye.matrixWorldInverse).divide(hf.set(k, k, 1)).sub(hb).normalize(); if (hs.z > -0.35) hs.z = -0.35; hs.normalize();
+    const last = MINE.palms[0].t <= MINE.palms[1].t ? 0 : 1; // the hand that pulled last rests low, the other waits above it
+    const busy = live ? MINE.palms.findIndex(m => m.on) : -1, down = busy < 0 ? 0 : SIM.clamp((-0.02 - palms[busy].at.y) / 0.3, 0, 1);
+    palms.forEach((q, i) => {
+      const m = MINE.palms[i], on = live && m.on, to = grabAt[i];
+      if (on) { const up = 1 - m.y / H * 2, ny = up > -0.25 ? -0.25 + (up + 0.25) * 0.28 : up, z = lerp(0.78, 0.56, SIM.clamp((0.5 - ny) / 1.4, 0, 1)); to.set((m.x / W * 2 - 1) * 0.85 * 0.6 * ar * z, ny * 0.6 * z, -z); } else to.copy(hs).multiplyScalar(busy < 0 ? (i === last ? -0.07 : 0.085) : 0.03 + 0.15 * down).add(hb); // as one hand comes down, the other goes up the string to take it next
+      q.held = on ? (q.held || 0) + dt : 0; if (dt > 0) follow(q.at, q.v, to, on ? lerp(15, 46, Math.min(1, q.held / 0.18)) : 10, dt);
+      q.arm.value.x = s(q.arm.value.x, on ? (q.held < 0.07 ? 0.2 : 1 - 0.35 * m.open) : 1 - 0.2 * F.run, 16); // open to reach, shut to pull, loose while the line runs through
+      hp.copy(q.at); hp.y -= j * 0.06 * calm; hp.z += j * 0.05; hp.x += Math.sin(t * 19 + i) * 0.0009 * (F.run + pull * 0.6) * calm;
+      hf.copy(hp).sub(hy.set(q.side * 0.25 + q.at.x * 0.45, -0.44 + q.at.y * 0.2, -0.2)).normalize().addScaledVector(q.v, -0.09).normalize(); hy.set(q.side * GRASP[0] + q.v.x * 0.16, GRASP[1] + q.v.y * 0.16, GRASP[2]); // the wrist trails the arm a little
+      hy.addScaledVector(hf, -hy.dot(hf)).normalize(); ht.crossVectors(hy, hf).multiplyScalar(-q.side); // a fist with the thumb up, its back to the side
+      hp.addScaledVector(ht, 0.024).addScaledVector(hy, 0.026).addScaledVector(hf, -0.1); q.m.matrix.makeBasis(ht, hy, hf).setPosition(hp); q.m.matrixWorldNeedsUpdate = true;
+    });
+    const [A, B] = palms, up = live && MINE.palms[0].on !== MINE.palms[1].on ? (MINE.palms[0].on ? A : B) : A.at.y > B.at.y ? A : B, low = up === A ? B : A; // the string comes down to the working hand, then to the other
+    if (up !== upWas) { upWas = up; upT = 0; } upT += dt; const catchUp = lerp(9, 60, Math.min(1, upT / 0.22)); // the string is passed from hand to hand, it does not jump
+    hiAt.lerp(up.at, soft(catchUp)); hp.copy(up.at); if (low.at.y < up.at.y - 0.03) hp.copy(low.at); else hp.y -= 0.05; loAt.lerp(hp, soft(20)); F.hi.copy(hiAt).applyMatrix4(HANDS.matrix); F.lo.copy(loAt).applyMatrix4(HANDS.matrix);
+    if (dt > 0) F.v = SIM.clamp((hiAt.y - F.was) / dt * 2, -6, 6); F.was = hiAt.y; HANDS.updateMatrixWorld(true);
+  }
   function stepFlyer(i, dt, speed, pull, kite, roll) { // speed: line in (-) or out (+), m/s
+    if (!i) return stepHands(dt, speed, pull, kite, roll);
     const F = flyers[i], s = (a, b, r) => a + (b - a) * (1 - Math.exp(-dt * r)), haul = SIM.clamp(-speed / 2.5, 0, 1), run = SIM.clamp(speed / 2, 0, 1), t = time.value;
     F.haul = s(F.haul, haul, 14); F.run = s(F.run, run, 10); F.jerk = Math.max(0, F.jerk - dt * 5); F.ph += dt * (1.5 + Math.max(0, -speed) * 1.75);
     const x = Math.sin(F.ph), j = F.jerk * F.jerk, sh = 0.06 * Math.sin(t * 9 + i) * (pull + 0.3), w1 = Math.max(0, x) * F.haul * (1 - j), w2 = Math.max(0, -x) * F.haul * (1 - j) + j, w3 = F.run * (1 - j) * (0.88 + 0.12 * Math.sin(t * 17)) + Math.max(0, sh);
@@ -135,51 +217,28 @@ window.V3 = (() => {
 
   // ---- Light and sky ----------------------------------------------------------------------------------------
   const DAY = {
-    noon: { sun: [-0.55, 0.62, 0.5], light: ['#fff1d6', 3.3], sky: ['#0f5fc8', '#3fa4ec', '#c4e6f4'], fog: ['#bcdff0', 60, 420], env: 0.7, cloud: ['#ffffff', '#cbdff0'], glow: '#fff2c8', exp: 0.92, paper: 0.3, bloom: [0.16, 0.9], lamps: 0 },
-    dusk: { sun: [-0.3, 0.13, -0.94], light: ['#ff9d52', 3.4], sky: ['#2f3a86', '#c9648c', '#ffb163'], fog: ['#eb9a72', 30, 260], env: 0.85, cloud: ['#ffc48a', '#8a5a94'], glow: '#ffd08a', exp: 0.9, paper: 0.5, bloom: [0.32, 0.85], lamps: 0.6 },
-    night: { sun: [0.36, 0.5, -0.78], light: ['#9db2ff', 1.7], sky: ['#050a2a', '#141f58', '#5b3f7c'], fog: ['#2b2a5c', 26, 230], env: 1.15, cloud: ['#6f7cc0', '#1c2355'], glow: '#c9d4ff', exp: 1.05, paper: 0.62, bloom: [0.42, 0.85], lamps: 1 },
+    noon: { sun: [-0.49, 0.742, 0.457], light: ['#fff3df', 3.6], sky: '#3fa4ec', far: [45, 430], env: 0.85, tint: '#ffffff', glow: '#fff2c8', exp: 0.95, paper: 0.22, bloom: [0.08, 1], lamps: 0, gain: 2.1, vivid: 1 },
+    dusk: { sun: [-0.3, 0.045, -0.95], light: ['#ff9a5a', 2.8], sky: '#c9648c', far: [25, 300], env: 1.1, tint: '#ffd2a8', glow: '#ffb066', exp: 1, paper: 0.3, bloom: [0.2, 0.95], lamps: 0.6, gain: 1.55, vivid: 1.9 },
+    night: { sun: [0.28, 0.742, -0.61], light: ['#a9bcff', 1.1], sky: '#141f58', far: [26, 260], env: 2.2, tint: '#7f9cff', glow: '#e6ecff', exp: 1.1, paper: 0.5, bloom: [0.42, 0.85], lamps: 1, gain: 0.2, vivid: 0.75 },
   };
   const sun = new T.DirectionalLight('#fff', 3); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.04;
   Object.assign(sun.shadow.camera, { left: -26, right: 30, top: 26, bottom: -20, near: 1, far: 130 }); scene3.add(sun, sun.target); sun.target.position.set(3, -2, -5);
   const hemi = new T.HemisphereLight('#fff', '#a0705a', 0.5); scene3.add(hemi);
-  const NOISE = `float h1(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
-    float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(h1(i),h1(i+vec3(1,0,0)),f.x),mix(h1(i+vec3(0,1,0)),h1(i+vec3(1,1,0)),f.x),f.y),mix(mix(h1(i+vec3(0,0,1)),h1(i+vec3(1,0,1)),f.x),mix(h1(i+vec3(0,1,1)),h1(i+vec3(1,1,1)),f.x),f.y),f.z);}`;
-  // Clouds are marched through once for each time of day, a strip a frame, into a picture the sky dome shows.
-  const SW = CHEAP ? 512 : 2048, SH = CHEAP ? 160 : 640, STRIPS = CHEAP ? 1 : 40, STEPS = CHEAP ? 14 : 44, skies = {};
-  const baker = new T.ShaderMaterial({
-    depthTest: false, depthWrite: false, toneMapped: false, uniforms: { uSun: { value: V() } }, vertexShader: 'varying vec2 vUv; void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
-    fragmentShader: `varying vec2 vUv; uniform vec3 uSun; ${NOISE}
-    float den(vec3 p){
-      float h=clamp((p.y-1.)/.85,0.,1.); vec3 q=p*vec3(1.,1.15,1.)+vec3(4.2,0.,9.7);
-      float c=n3(q*.62)*.62+n3(q*1.31+3.)*.38, b=smoothstep(.53,.76,c)*1.25-h*h*.85-smoothstep(.12,0.,h)*.35; if(b<=0.)return 0.;
-      float d=n3(q*3.1)*.5+n3(q*6.3)*.28+n3(q*13.)*.15+n3(q*27.)*.07; return clamp(b-d*.8,0.,1.)*3.8; }
-    void main(){
-      float el=pow(vUv.y,1.5)*1.5707, az=vUv.x*6.28318, a=0., l=0.; vec3 d=vec3(cos(el)*sin(az),sin(el),-cos(el)*cos(az));
-      if(d.y>.035){
-        float t0=1./d.y, t1=1.85/d.y, st=(t1-t0)/${STEPS}., t=t0+st*h1(vec3(vUv*997.,1.));
-        for(int i=0;i<${STEPS};i++){
-          vec3 p=d*t; float q=den(p);
-          if(q>.01){ float s=0.; for(int j=1;j<=${CHEAP ? 2 : 5};j++) s+=den(p+uSun*.075*float(j)); float e=exp(-s*.62), k=1.-exp(-q*st*9.*d.y); l+=(1.-a)*k*(e*.86+.14*(1.-exp(-q*2.))); a+=(1.-a)*k; if(a>.985)break; }
-          t+=st; } }
-      a*=smoothstep(.04,.17,d.y); gl_FragColor=vec4(a>.001?clamp(l/max(a,.001),0.,1.):0.,a,0.,1.); }` });
-  const quad = new T.Mesh(new T.PlaneGeometry(2, 2), baker), flat = new T.Scene(), ortho = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1); quad.frustumCulled = false; flat.add(quad);
-  function bake(name) { // one strip a call; true once this sky is whole
-    const s = skies[name] || (skies[name] = { rt: new T.WebGLRenderTarget(SW, SH, { depthBuffer: false, generateMipmaps: false, wrapS: T.RepeatWrapping }), i: 0, show: 0 });
-    if (s.i >= STRIPS) return true;
-    const w = Math.ceil(SW / STRIPS), was = gl.autoClear; baker.uniforms.uSun.value.set(...DAY[name].sun).normalize(); s.rt.scissorTest = true; s.rt.scissor.set(s.i * w, 0, w, SH); gl.autoClear = false;
-    gl.setRenderTarget(s.rt); gl.render(flat, ortho); gl.setRenderTarget(null); gl.autoClear = was; s.i++; return s.i >= STRIPS;
-  }
-  const domeU = { uMap: { value: null }, uShow: { value: 0 }, uT: time, uSun: { value: V() }, uA: { value: C('#000') }, uB: { value: C('#000') }, uC: { value: C('#000') }, uHi: { value: C('#fff') }, uLo: { value: C('#fff') }, uGlow: { value: C('#fff') }, uStars: { value: 0 }, uLowSun: { value: 0 } };
+  // Skies are photographs (assets/real.js), stored as 1-exp(-light). Night is the noon sky by moonlight, with stars in its gaps.
+  const shot = {}; for (const n of ['noon', 'dusk']) { const o = shot[n] = { at: REAL[n + 'At'], ready: false }; o.t = new T.TextureLoader().load(REAL[n], () => { o.ready = true; }); o.t.colorSpace = T.SRGBColorSpace; o.t.wrapS = T.RepeatWrapping; o.t.generateMipmaps = false; o.t.minFilter = T.LinearFilter; }
+  shot.night = shot.noon;
+  const domeU = { uSky: { value: null }, uTurn: { value: 0 }, uGain: { value: 1 }, uVivid: { value: 1 }, uTint: { value: C('#fff') }, uShow: { value: 0 }, uT: time, uSun: { value: V() }, uHaze: { value: C('#000') }, uGlow: { value: C('#fff') }, uStars: { value: 0 } };
   const domeMat = new T.ShaderMaterial({
     side: T.BackSide, depthWrite: false, fog: false, uniforms: domeU, vertexShader: 'varying vec3 vD; void main(){ vD=position; vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.); gl_Position=p.xyww; }',
-    fragmentShader: `varying vec3 vD; uniform sampler2D uMap; uniform vec3 uSun,uA,uB,uC,uHi,uLo,uGlow; uniform float uShow,uT,uStars,uLowSun; ${NOISE}
+    fragmentShader: `varying vec3 vD; uniform sampler2D uSky; uniform vec3 uSun,uHaze,uGlow,uTint; uniform float uShow,uT,uStars,uTurn,uGain,uVivid;
+    float h1(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
     void main(){
-      vec3 d=normalize(vD); float y=max(d.y,0.); vec3 c=mix(uC,uB,smoothstep(0.,.26,y)); c=mix(c,uA,smoothstep(.2,.85,y));
-      float s=max(dot(d,uSun),0.); c+=uGlow*(pow(s,6.)*.13+pow(s,40.)*.3)*(1.+uLowSun);
-      if(uStars>0.){ vec3 q=d*170., i=floor(q); float h=h1(i), st=step(.9935,h)*smoothstep(.45,.0,length(fract(q)-.5)); c+=st*uStars*(.5+.5*sin(uT*2.+h*900.))*vec3(1.2,1.25,1.6)*smoothstep(.05,.3,y); }
-      float disc=uStars>0.?smoothstep(.99895,.9991,s):smoothstep(.9990,.9996,s); vec3 face=uGlow*(uStars>0.?1.5-.5*n3(d*75.)*n3(d*31.):9.); c=mix(c,face,disc);
-      float az=atan(d.x,-d.z)/6.28318+uT*.00035, el=pow(asin(min(y,1.))/1.5707,.6667); vec4 m=texture2D(uMap,vec2(fract(az+1.),el)); float edge=pow(s,12.)*(1.-m.g)*1.6;
-      vec3 k=mix(uLo,uHi,smoothstep(.04,.72,m.r))*(1.+m.r*.35)+uGlow*edge; k=mix(k,uC,.5*smoothstep(.3,.05,y)); c=mix(c,k,m.g*uShow);
+      vec3 d=normalize(vD); float el=asin(clamp(d.y,-1.,1.))*57.29578, s=max(dot(d,uSun),0.); vec2 q=vec2(fract(atan(d.x,-d.z)/6.28318+uTurn+1.),1.-(90.-max(el,.3))/95.);
+      vec3 c=-log(1.-min(texture2D(uSky,q).rgb,vec3(.985))); float l=dot(c,vec3(.3,.6,.1)); c=max(mix(vec3(l),c,uVivid),0.)*uGain*uTint;
+      if(uStars>0.){ c=min(c,vec3(.16,.2,.34)); vec3 g=d*190., i=floor(g); float h=h1(i); c+=step(.992,h)*smoothstep(.4,.0,length(fract(g)-.5))*(.6+.4*sin(uT*2.+h*900.))*vec3(.9,.95,1.2)*smoothstep(.62,.3,l)*smoothstep(4.,18.,el);
+        c+=uGlow*(smoothstep(.99955,.99968,s)*1.6+pow(s,260.)*.12); }
+      else c+=uGlow*pow(s,900.)*6.*uShow;
+      c=mix(uHaze,c,smoothstep(-.5,7.,el)*.85+.15*step(0.,el)); c=mix(uHaze*vec3(.62,.56,.48),c,smoothstep(-3.,.2,el)); // haze at the rim, warm ground light below
       gl_FragColor=vec4(c,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -191,19 +250,18 @@ window.V3 = (() => {
   function daylight() {
     const name = DAY[mood] ? mood : 'noon', D = DAY[name];
     if (dayNow !== name) {
-      dayNow = name; const n = V(...D.sun).normalize(); domeU.uSun.value.copy(n); if (n.y < 0.3) { n.y = 0.3; n.normalize(); } sun.position.copy(n).multiplyScalar(60).add(sun.target.position);
-      sun.color.set(D.light[0]); sun.intensity = D.light[1]; domeU.uA.value.set(D.sky[0]); domeU.uB.value.set(D.sky[1]); domeU.uC.value.set(D.sky[2]); domeU.uHi.value.set(D.cloud[0]); domeU.uLo.value.set(D.cloud[1]); domeU.uGlow.value.set(D.glow);
-      domeU.uStars.value = name === 'night' ? 1 : 0; domeU.uLowSun.value = name === 'dusk' ? 1.2 : 0; scene3.fog.color.set(D.fog[0]); scene3.fog.near = D.fog[1]; scene3.fog.far = D.fog[2]; lamps.value = D.lamps; gl.toneMappingExposure = D.exp;
-      hemi.color.set(D.sky[1]); hemi.groundColor.set(D.fog[0]).multiplyScalar(0.5); hemi.intensity = 0.8; for (const k of kites) k.sail.material.emissiveIntensity = D.paper; if (bloom) { bloom.strength = D.bloom[0]; bloom.threshold = D.bloom[1]; }
+      dayNow = name; const n = V(...D.sun).normalize(), S = shot[name]; domeU.uSun.value.copy(n); if (n.y < 0.3) { n.y = 0.3; n.normalize(); } sun.position.copy(n).multiplyScalar(60).add(sun.target.position);
+      sun.color.set(D.light[0]); sun.intensity = D.light[1]; domeU.uGlow.value.set(D.glow); domeU.uTint.value.set(D.tint); domeU.uGain.value = D.gain; domeU.uVivid.value = D.vivid; domeU.uStars.value = name === 'night' ? 1 : 0;
+      domeU.uSky.value = S.t; domeU.uTurn.value = S.at.sun[0] - Math.atan2(D.sun[0], -D.sun[2]) / 6.28318; const rim = S.at.rim, l = rim[0] * 0.3 + rim[1] * 0.6 + rim[2] * 0.1; domeU.uHaze.value.setRGB(...rim.map(v => (l + (v - l) * D.vivid) * D.gain)).multiply(domeU.uTint.value);
+      scene3.fog.color.copy(domeU.uHaze.value); scene3.fog.near = D.far[0]; scene3.fog.far = D.far[1]; lamps.value = D.lamps; gl.toneMappingExposure = D.exp;
+      hemi.color.set(D.sky); hemi.groundColor.set('#463d33'); hemi.intensity = 0.35; for (const k of kites) k.sail.material.emissiveIntensity = D.paper; if (bloom) { bloom.strength = D.bloom[0]; bloom.threshold = D.bloom[1]; }
       lampPts.visible = D.lamps > 0; trains.visible = name === 'night'; flagMat.color.set(name === 'night' ? '#8f8fc0' : '#ffffff'); envFor = ''; gl.shadowMap.needsUpdate = true;
     }
-    const whole = bake(name), s = skies[name]; domeU.uMap.value = s.rt.texture; if (whole) s.show = CHEAP ? 1 : Math.min(1, s.show + 0.06);
-    if (envFor !== name + whole) { // the sky also lights the city
-      envFor = name + whole; const tm = gl.toneMapping; gl.toneMapping = T.NoToneMapping; domeU.uShow.value = whole ? 1 : 0; const rt = pmrem.fromScene(roomy, 0.02, 1, 1000);
-      gl.toneMapping = tm; if (envRT) envRT.dispose(); envRT = rt; scene3.environment = rt.texture; scene3.environmentIntensity = D.env;
+    const ready = shot[name].ready; domeU.uShow.value = ready ? 1 : 0; busy = !ready;
+    if (envFor !== name + ready) { // the sky also lights the city
+      envFor = name + ready; const tm = gl.toneMapping; gl.toneMapping = T.NoToneMapping; const rt = pmrem.fromScene(roomy, 0.02, 1, 1000);
+      gl.toneMapping = tm; if (envRT) envRT.dispose(); envRT = rt; scene3.environment = rt.texture; scene3.environmentIntensity = D.env; gl.shadowMap.needsUpdate = true;
     }
-    domeU.uShow.value = s.show; busy = !whole || (!CHEAP && ['dusk', 'night', 'noon'].some(n => !skies[n] || skies[n].i < STRIPS));
-    if (whole && !CHEAP && frames % 3 === 0) for (const n of ['dusk', 'night', 'noon']) if (!skies[n] || skies[n].i < STRIPS) { bake(n); break; } // the next skies, while you play
   }
 
   // ---- Kites: paper on bamboo, bent by the wind -----------------------------------------------------------------
@@ -281,7 +339,9 @@ window.V3 = (() => {
     const c = Math.cos(hd * SIM.RAD), s = Math.sin(hd * SIM.RAD); a.copy(r1).multiplyScalar(c).addScaledVector(n1, s); b.crossVectors(a, f1);
     o.quaternion.setFromRotationMatrix(M4.makeBasis(b, a, f1)); if (roll) o.rotateY(roll); if (pitch) o.rotateX(pitch); o.scale.setScalar(size); o.updateMatrixWorld();
   }
-  const sized = p => SIM.clamp(p.distanceTo(eye.position) * 0.123 * Math.tan(eye.fov * SIM.RAD / 2), 1.5, 5.2) * (W > H ? 1 : 0.72); // never too small to read
+  const sized = p => SIM.clamp(p.distanceTo(eye.position) * 0.125 * Math.tan(eye.fov * SIM.RAD / 2), 1.3, 5.4); // never too small to read
+
+  const farOff = k => SIM.clamp(Math.pow(36 / Math.max(14, Math.hypot(k.x - k.ax, k.y)), 0.85), 0.42, 1.45); // let it go and it gets small, pull it in and it fills the sky
 
   // ---- Strings: a glassy thread that keeps its width on screen ----------------------------------------------------
   const res = { value: new T.Vector2(1280, 720) };
@@ -296,11 +356,11 @@ window.V3 = (() => {
         uniforms: this.u, transparent: true, depthWrite: false, side: T.DoubleSide,
         vertexShader: `attribute vec3 dir; attribute vec2 len; attribute float side; uniform vec2 uRes; uniform float uPx,uHot,uRed; varying float vS,vL,vU;
           void main(){ vS=side; vL=len.x; vU=len.y; vec4 p=projectionMatrix*viewMatrix*vec4(position,1.), q=projectionMatrix*viewMatrix*vec4(position+dir*.2,1.);
-            vec2 d=(q.xy/q.w-p.xy/p.w)*uRes; d=normalize(d+vec2(1e-5,0.)); float w=max(uPx*(uRes.y/720.)*(1.+uHot*1.+uRed*.4),.035*projectionMatrix[1][1]*uRes.y*.5/max(p.w,.5));
+            vec2 d=(q.xy/q.w-p.xy/p.w)*uRes; d=normalize(d+vec2(1e-5,0.)); float w=max(uPx*(uRes.y/720.)*(1.+uHot*1.3+uRed*.4),.0011*projectionMatrix[1][1]*uRes.y*.5/max(p.w,.5));
             p.xy+=vec2(-d.y,d.x)/uRes*w*side*p.w; gl_Position=p; }`,
         fragmentShader: `uniform vec3 uCol,uEdge,uOwn; uniform float uHot,uRed,uFresh,uRun,uA,uFade,uT; varying float vS,vL,vU;
           void main(){ float s=abs(vS); vec3 c=mix(uCol,vec3(.85,.04,.08),uRed); c=mix(c,vec3(2.2,1.25,.3),uHot*.9); c=mix(c,mix(uEdge,uOwn*1.15,min(uHot*1.3,1.)),smoothstep(mix(.5,.28,uHot),mix(.8,.5,uHot),s));
-            float g=smoothstep(.36,.5,abs(fract(vL*.42-uRun)-.5)); c+=g*(1.-s)*vec3(.9); if(uFresh>0.) c+=vec3(2.2,1.5,.2)*smoothstep(.3,.5,abs(fract(vL*.7-uRun*1.6-uT*2.)-.5))*(1.-s);
+            float g=smoothstep(.36,.5,abs(fract(vL*.42-uRun)-.5)); c+=g*(1.-s)*vec3(.07); if(uFresh>0.) c+=vec3(2.2,1.5,.2)*smoothstep(.3,.5,abs(fract(vL*.7-uRun*1.6-uT*2.)-.5))*(1.-s);
             float al=uA*smoothstep(1.,.82,s); if(uFade>0.) al*=vU*vU; gl_FragColor=vec4(c,al);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
@@ -316,9 +376,10 @@ window.V3 = (() => {
       this.g.setDrawRange(0, (n - 1) * 6); this.p.needsUpdate = this.d.needsUpdate = this.l.needsUpdate = true;
     }
   }
-  const lines = [0, 1].map(i => { const t = new Thread(150); t.u.uCol.value.set(SKIN[i].string); t.u.uOwn.value.set(SKIN[i].main); return t; }), torn = [0, 1, 2, 3].map(() => new Thread(130));
-  const trails = [0, 1].map(i => { const t = new Thread(40); t.u.uCol.value.set(SKIN[i].main); t.u.uFade.value = 1; t.u.uPx.value = 13; t.u.uA.value = 0.5; return t; });
-  const bridles = [0, 1].map(i => { const t = new Thread(3); t.u.uCol.value.set(SKIN[i].string); t.u.uPx.value = 1.6; return t; });
+  const MANJHA = ['#ff6a1f', '#0a6f6a']; // dyed string
+  const lines = [0, 1].map(i => { const t = new Thread(150); t.u.uCol.value.set(MANJHA[i]); t.u.uOwn.value.set(SKIN[i].main); return t; }), torn = [0, 1, 2, 3].map(() => new Thread(130));
+  const trails = [0, 1].map(i => { const t = new Thread(40); t.u.uCol.value.set(SKIN[i].main); t.u.uFade.value = 1; t.u.uPx.value = 5; t.u.uA.value = 0.16; return t; });
+  const bridles = [0, 1].map(i => { const t = new Thread(3); t.u.uCol.value.set(MANJHA[i]); t.u.uPx.value = 0.8; return t; });
   // A real wave on each string: what the hand, the kite, the wind or the other string does to it runs along the thread,
   // fast when it is taut and slow when it is loose, bounces at the ends and dies away. a: across the sky, b: in depth.
   const WN = 72;
@@ -338,7 +399,7 @@ window.V3 = (() => {
       }
     }
   }
-  const waves = [new Wave(), new Wave()];
+  const waves = [new Wave(), new Wave()], LIVELY = 0.3; // a tight string trembles, it does not wriggle
   function along(pts, hit) { // how far up the string a point of the sky lies, 0 to 1
     let best = 1e9, u = 0; for (let i = 0; i < pts.length - 1; i++) { const p = pts[i], q = pts[i + 1], dx = q.x - p.x, dy = q.y - p.y, f = SIM.clamp(((hit.x - p.x) * dx + (hit.y - p.y) * dy) / (dx * dx + dy * dy || 1), 0, 1), d = Math.hypot(p.x + dx * f - hit.x, p.y + dy * f - hit.y); if (d < best) { best = d; u = (i + f) / (pts.length - 1); } } return u;
   }
@@ -346,31 +407,50 @@ window.V3 = (() => {
   function event(e) {
     const w = waves[e.id], f = flyers[e.id], calm = CALM ? 0.25 : 1; if (e.type === 'pench') { for (const i of [0, 1]) { const k = state.R.kites[i], c = state.R.pench.crossings[0]; if (c) waves[i].pluck(along(k.pts, c), 16 * calm * (i ? -1 : 1), 2.5); } return; } if (!w) return;
     if (e.type === 'thumka') { w.pluck(0.05, 46 * calm, 3.5); f.jerk = 1; } if (e.type === 'pull') { w.pluck(0.05, 20 * calm, 3); f.jerk = Math.max(f.jerk, 0.5); }
-    if (e.type === 'tug') w.pluck(0.93, -34 * e.power * calm, 4); if (e.type === 'flip') w.pluck(0.95, 18 * calm, 3);
+    if (e.type === 'tug') w.pluck(0.93, -34 * e.power * calm, 4);
   }
   const still = () => { for (const w of waves) w.still(); for (const k of kites) for (const t of k.tails) t.live = false; };
   const pool = Array.from({ length: 200 }, () => V());
-  function ropeTo(pts, hit, k, start) { // a smooth curve through the rule's points, trembling, in the bowl
-    const n = pts.length, q = 6, X = p => lerp(p.px, p.x, blend), Y = p => lerp(p.py, p.y, blend), wave = k ? waves[k.id] : null, out = [], held = start !== undefined; let m = 0;
-    if (held) out.push(reelTop(start, pool[m++]), pool[m++].copy(flyers[start].lo), pool[m++].copy(flyers[start].hi));
+  // A held string runs straight from the hand to the kite, hung with the bow of the rules; where two strings saw, both
+  // press on one point and bend there.
+  const sawAt = V(), sd = V(), sn = V(), sp = V(), press = [0, 0]; let uSaw = [0.5, 0.5];
+  const slack = [0, 1].map(() => ({ a: 0, v: 0 })); // how loose each string hangs, with a little spring: it sinks when line runs and snaps straight when pulled
+  const droop = V();
+  function stepSlack(i, dt) { const s = slack[i], k = state.R.kites[i], to = k.attached ? 1 - k.tension : 0, w = to > s.a ? 60 : 320; for (let n = 0; n < 3; n++) { const h = dt / 3; s.v += ((to - s.a) * w - s.v * 1.35 * Math.sqrt(w)) * h; s.a += s.v * h; } s.a = SIM.clamp(s.a, -0.15, 1.1); }
+  const chord0 = (i, u, o) => { const k = state.R.kites[i], b = k.bow, g = Math.hypot(k.x - k.ax, k.y) || 1, w = 4 * u * (1 - u) * (0.8 + 0.4 * u) * b * 0.45; return o.lerpVectors(flyers[i].hi, kites[i].knot, u).add(sd.set(k.y / g * w, -Math.abs(k.x - k.ax) / g * w - 0.5 * u * (1 - u), 0)); };
+  function chord(i, u, o) {
+    chord0(i, u, o); const q = slack[i].a, L = flyers[i].hi.distanceTo(kites[i].knot), t = time.value, h = 4 * u * (1 - u) * (0.2 + 0.85 * u); // one soft belly, a little fuller towards the kite
+    droop.set(Math.sin(u * 6.5 - t * 2.6 + i * 2) * 0.012, -0.034 - 0.01 * Math.sin(u * 9 - t * 3.4 + i), Math.sin(u * 5 - t * 2.1) * 0.01); return o.addScaledVector(droop, q * h * Math.min(L, 36));
+  }
+  function meet(c, dt) { // where the two strings touch, between the two lines as you see them
+    for (const i of [0, 1]) press[i] += ((c ? 1 : 0) - press[i]) * (c ? 1 - Math.exp(-dt * 16) : 1);
+    if (!c) return; uSaw = [0, 1].map(i => SIM.clamp(along(state.R.kites[i].pts, c), 0.04, 0.97)); chord(0, uSaw[0], sawAt); sawAt.add(chord(1, uSaw[1], sp)).multiplyScalar(0.5);
+  }
+  function strung(i, c) {
+    const out = [reelTop(i, pool[0]), pool[1].copy(flyers[i].lo), pool[2].copy(flyers[i].hi)], wave = waves[i], n = 64, D = c ? V().copy(sawAt).sub(chord(i, uSaw[i], sp)).multiplyScalar(press[i]) : null;
+    sn.subVectors(kites[i].knot, flyers[i].hi).cross(sp.subVectors(eye.position, flyers[i].hi)).normalize();
+    for (let j = 1; j <= n; j++) { const u = j / n, p = chord(i, u, pool[j + 2]); if (D) p.addScaledVector(D, u < uSaw[i] ? u / uSaw[i] : (1 - u) / (1 - uSaw[i])); p.addScaledVector(sn, wave.at(wave.a, u) * LIVELY * Math.min(1, u * 5)); out.push(p); }
+    return out;
+  }
+  function ropeTo(pts) { // what is left of a cut string: a smooth curve through the rule's points, in the bowl
+    const n = pts.length, q = 6, X = p => lerp(p.px, p.x, blend), Y = p => lerp(p.py, p.y, blend), out = []; let m = 0;
     for (let i = 0; i < n - 1; i++) {
-      const A = pts[Math.max(0, i - 1)], B = pts[i], D = pts[i + 1], E = pts[Math.min(n - 1, i + 2)], dx = X(D) - X(B), dy = Y(D) - Y(B), l = Math.hypot(dx, dy) || 1;
-      for (let j = i || held ? 1 : 0; j <= q; j++) {
+      const A = pts[Math.max(0, i - 1)], B = pts[i], D = pts[i + 1], E = pts[Math.min(n - 1, i + 2)];
+      for (let j = i ? 1 : 0; j <= q; j++) {
         const s = j / q, s2 = s * s, s3 = s2 * s, f = (o, p, r, e) => 0.5 * (2 * p + (r - o) * s + (2 * o - 5 * p + 4 * r - e) * s2 + (3 * p - o - 3 * r + e) * s3);
-        const x = f(X(A), X(B), X(D), X(E)), y = f(Y(A), Y(B), Y(D), Y(E)), u = (i + s) / (n - 1), o = wave ? wave.at(wave.a, u) : 0;
-        const p = bowl(x - dy / l * o, y + dx / l * o, pool[m++]); if (wave) p.z += wave.at(wave.b, u); if (held && u < 0.16) { const w = 1 - u / 0.16; p.lerp(out[2], w * w); } out.push(p);
+        const x = f(X(A), X(B), X(D), X(E)), y = f(Y(A), Y(B), Y(D), Y(E));
+        out.push(bowl(x, y, pool[m++]));
       }
     }
-    if (held) { const K = kites[start].knot, e = out[out.length - 1], dx = K.x - e.x, dy = K.y - e.y, dz = K.z - e.z, N = out.length; for (let i = Math.floor(N * 0.84); i < N; i++) { const f = ((i / (N - 1)) - 0.84) / 0.16, w = f > 0 ? f * f : 0; out[i].x += dx * w; out[i].y += dy * w; out[i].z += dz * w; } } // into the bridle, not into the paper
     return out;
   }
 
   // ---- Everybody else's kites, lanterns, lamps, birds ------------------------------------------------------------------
   const flagMat = new T.MeshBasicMaterial({ color: '#fff', vertexColors: true, side: T.DoubleSide }), others = [];
   const sky3 = ['kite_a', 'kite_b', 'kite_c'].map(n => { const t = paper(MESH[n]), m = new T.InstancedMesh(sailGeometry(MESH[n], 2), new T.MeshStandardMaterial({ map: t, emissive: '#fff', emissiveMap: t, emissiveIntensity: 0.32, roughness: 0.7, side: T.DoubleSide }), 16); m.frustumCulled = false; scene3.add(m); return m; });
-  for (let i = 0; i < 48; i++) { const d = 82 + hash(i + 60) * 130, az = (hash(i + 10) - 0.5) * 2.5; others.push({ x: Math.sin(az) * d, z: -Math.cos(az) * d, y: 9 + hash(i + 30) * d * 0.5, ph: hash(i + 90) * 6, v: 0.4 + hash(i + 40) * 0.6, s: 1.5 + hash(i) * 1.3, cut: 0 }); }
+  for (let i = 0; i < 48; i++) { const d = 82 + hash(i + 60) * 130, az = (hash(i + 10) - 0.5) * 2.5; others.push({ x: Math.sin(az) * d, z: -Math.cos(az) * d, y: 9 + hash(i + 30) * d * 0.5, ph: hash(i + 90) * 6, v: 0.4 + hash(i + 40) * 0.6, s: 1 + hash(i) * 0.8, cut: 0 }); }
   const seg3 = (n, color, opacity) => { const l = new T.LineSegments(new T.BufferGeometry(), new T.LineBasicMaterial({ color, transparent: true, opacity })); l.geometry.setAttribute('position', new T.BufferAttribute(new Float32Array(n * 6), 3)); l.frustumCulled = false; return l; };
-  const SEG = 7, wire = seg3(48 * SEG, '#fff', 0.38); scene3.add(wire);
+  const SEG = 7, wire = seg3(48 * SEG, '#fff', 0.2); scene3.add(wire);
   let cutIn = 5;
   function stepOthers(dt, t) {
     const w = wire.geometry.attributes.position.array, count = LOW ? 24 : 48; let q = 0;
@@ -442,7 +522,7 @@ window.V3 = (() => {
   }
   const bitMesh = new T.InstancedMesh(new T.PlaneGeometry(0.42, 0.42), new T.MeshStandardMaterial({ side: T.DoubleSide, roughness: 0.6 }), 90), tint = C('#fff'); bitMesh.frustumCulled = false; bitMesh.setColorAt(0, tint); scene3.add(bitMesh);
   function stepScraps() {
-    for (let i = 0; i < 90; i++) { const p = scraps[i]; if (p) { bowl(p.x, p.y, at.position); at.position.z += Math.sin(i * 2.4) * 3; at.rotation.set(p.r, p.r * 1.7, i); at.scale.setScalar(Math.min(1, p.life * 2) * p.z * 0.1); bitMesh.setColorAt(i, tint.set(p.c)); } else at.scale.setScalar(0.0001); at.updateMatrix(); bitMesh.setMatrixAt(i, at.matrix); }
+    for (let i = 0; i < 90; i++) { const p = scraps[i * 3]; if (p) { bowl(p.x, p.y, at.position); at.position.z += Math.sin(i * 2.4) * 3; at.rotation.set(p.r, p.r * 1.7, i); at.scale.setScalar(Math.min(1, p.life * 2) * p.z * 0.05); bitMesh.setColorAt(i, tint.set(p.c)); } else at.scale.setScalar(0.0001); at.updateMatrix(); bitMesh.setMatrixAt(i, at.matrix); }
     bitMesh.instanceMatrix.needsUpdate = bitMesh.instanceColor.needsUpdate = true;
   }
   const loot = new T.Group(), lootGlow = shineOf('#ffc830', 5.5), lootTail = new Thread(16); loot.add(new T.Mesh(sailGeometry(MESH.kite_a, 4), sky3[0].material), lootGlow); scene3.add(loot); lootTail.u.uCol.value.set('#e0a400');
@@ -451,7 +531,7 @@ window.V3 = (() => {
   function stepGust(R) {
     const w = gust.geometry.attributes.position.array; let q = 0;
     for (const p of streaks) { const f = SIM.eventFactor(R.wind, p.x, R.tick * SIM.DT), len = 3 * f * f + 1.2; bowl(p.x, p.y, a); for (let j = 1; j <= 6; j++) { bowl(p.x - len * j / 6, p.y + Math.sin(j * 0.9 + p.y) * 0.22, b); w[q++] = a.x; w[q++] = a.y; w[q++] = a.z; w[q++] = b.x; w[q++] = b.y; w[q++] = b.z; a.copy(b); } }
-    gust.geometry.setDrawRange(0, q / 3); gust.geometry.attributes.position.needsUpdate = true; gust.material.opacity = mood === 'night' ? 0.12 : 0.24;
+    gust.geometry.setDrawRange(0, q / 3); gust.geometry.attributes.position.needsUpdate = true; gust.material.opacity = mood === 'night' ? 0.03 : 0.05;
   }
   let stars = []; // fireworks
   function burst(size, color) {
@@ -466,24 +546,25 @@ window.V3 = (() => {
       for (let j = 0; j < 3; j++) { const e = 3.2 * k / (j + 1); fire.add(s.x - s.vx * j * 0.05, s.y - s.vy * j * 0.05, s.z - s.vz * j * 0.05, 1.5 - j * 0.35, s.c[0] * e + 0.25 * k, s.c[1] * e + 0.2 * k, s.c[2] * e + 0.15 * k); }
     }
     stars = stars.filter(s => s.life > 0);
-    if (scene === 'play' || scene === 'pause') for (const p of sparks) { const k = Math.min(1, p.life * 4); tint.set(p.c); for (let j = 0; j < 7; j++) { bowl(p.x - p.vx * 0.007 * j, p.y - p.vy * 0.007 * j, a); a.z += Math.sin(p.vx * 7) * p.life * 1.5; const e = k * (1 - j * 0.12); fire.add(a.x, a.y, a.z, 0.36 - j * 0.03, tint.r * 1.5 * e, tint.g * 1.2 * e, tint.b * 0.7 * e); } }
+    if (scene === 'play' || scene === 'pause') for (const p of sparks) { const k = Math.min(1, p.life * 4); tint.set(p.c); for (let j = 0; j < 7; j++) { bowl(p.x - p.vx * 0.007 * j, p.y - p.vy * 0.007 * j, a); a.z += Math.sin(p.vx * 7) * p.life * 1.5; const e = k * (1 - j * 0.12); fire.add(a.x, a.y, a.z, 0.17 - j * 0.015, tint.r * 1.2 * e, tint.g * 0.9 * e, tint.b * 0.45 * e); } }
     fire.end();
   }
 
-  // ---- The camera: your own eyes, behind your flyer ------------------------------------------------------------------------
-  const look = { yaw: 0.2, pitch: 0.3, fov: 62, lean: 0, vy: 0, vp: 0, bank: 0, set: false }, aim = V(), lead = V();
+  // ---- The camera: your own eyes, over your own hands ------------------------------------------------------------------------
+  const turn = { x: 0, y: 0, held: false }, look = { yaw: 0.2, pitch: 0.3, fov: 62, lean: 0, vy: 0, vp: 0, bank: 0, set: false }, aim = V(), lead = V();
   const angles = (p, o) => { const x = p.x - o.x, y = p.y - o.y, z = p.z - o.z; return [Math.atan2(x, -z), Math.atan2(y, Math.hypot(x, z))]; };
   function watch(dt, pts, lean, home) { // pts: what must stay in view; lean: how far you step towards the fight; home: keep the flyer in view
     const wide = W > H, ar = W / H, f = look.set ? 1 - Math.exp(-dt * 2.6) : 1, tt = time.value; look.lean += (lean - look.lean) * (look.set ? 1 - Math.exp(-dt * 1.7) : 1); const L = look.lean;
-    eye.position.set((wide ? 1.25 : -0.75) + (CALM ? 0 : Math.sin(tt * 0.7) * 0.05) + look.yaw * 2.2 * L, 0.42 + (CALM ? 0 : Math.sin(tt * 1.1) * 0.03) + L * 6.2, 6.4 - L * 9.5);
+    eye.position.set((CALM ? 0 : Math.sin(tt * 0.7) * 0.02) + look.yaw * 0.12, 0.34 + (CALM ? 0 : Math.sin(tt * 1.1) * 0.012) + L * 0.06, 0.55 - L * 0.25);
     let y0 = 9, y1 = -9, p0 = 9, p1 = -9; for (const q of pts) { const [y, p] = angles(q, eye.position); y0 = Math.min(y0, y); y1 = Math.max(y1, y); p0 = Math.min(p0, p); p1 = Math.max(p1, p); }
-    const [my, mp] = angles(pts[0], eye.position); p0 = Math.min(p0 - 0.12, home ? (wide ? -0.27 : -0.18) : p0 - 0.16); p1 += 0.17; y0 -= wide ? 0.15 : 0.1; y1 += wide ? 0.2 : 0.14;
-    const need = Math.max(Math.tan((p1 - p0) / 2), Math.tan(Math.min(1.2, (y1 - y0) / 2)) / ar), fov = SIM.clamp(2 * Math.atan(need) / SIM.RAD, wide ? 36 : 52, wide ? 70 : 84), vh = fov * SIM.RAD / 2, hh = Math.atan(Math.tan(vh) * ar);
-    const yaw = SIM.clamp((y0 + y1) / 2, my - hh * 0.68, my + hh * 0.68), pitch = SIM.clamp((p0 + p1) / 2, mp - vh * 0.62, mp + vh * 0.7);
+    const [my, mp] = angles(pts[0], eye.position); p0 = Math.min(p0 - 0.12, home ? (wide ? -0.13 : -0.1) : p0 - 0.16); p1 += 0.17; y0 -= wide ? 0.15 : 0.1; y1 += wide ? 0.2 : 0.14;
+    const need = Math.max(Math.tan((p1 - p0) / 2), Math.tan(Math.min(1.2, (y1 - y0) / 2)) / ar), fov = SIM.clamp(2 * Math.atan(need) / SIM.RAD, wide ? 34 : 50, wide ? 66 : 80), vh = fov * SIM.RAD / 2, hh = Math.atan(Math.tan(vh) * ar);
+    const yaw = SIM.clamp((y0 + y1) / 2, my - hh * 0.68, my + hh * 0.68), pitch = SIM.clamp((p0 + p1) / 2, mp - vh * 0.54, home ? mp - vh * 0.3 : mp + vh * 0.1); // your kite flies above your hands, never behind them
     if (look.set) for (let n = 0; n < 3; n++) { const h = dt / 3; look.vy += ((yaw - look.yaw) * 13 - look.vy * 6.4) * h; look.vp += ((pitch - look.pitch) * 13 - look.vp * 6.4) * h; look.yaw += look.vy * h; look.pitch += look.vp * h; } else { look.yaw = yaw; look.pitch = pitch; look.vy = look.vp = 0; } // a head with weight
+    if (!turn.held) { const q = Math.exp(-dt * 2.2); turn.x *= q; turn.y *= q; }
     look.bank += (SIM.clamp(look.vy * -0.09, -0.06, 0.06) * (CALM ? 0 : 1) - look.bank) * Math.min(1, dt * 4); look.fov += (fov - look.fov) * f * 0.8; look.set = true;
     const sh = CALM ? 0 : shake * 0.018, kx = CALM ? 0 : kick.x, ky = CALM ? 0 : kick.y; if (sh > 0) { eye.position.x += (fx() - 0.5) * sh; eye.position.y += (fx() - 0.5) * sh; }
-    eye.rotation.order = 'YXZ'; eye.rotation.set(look.pitch - ky * 0.0012, -look.yaw - kx * 0.0012, look.bank - kx * 0.0006); eye.fov = look.fov; eye.aspect = ar; eye.updateProjectionMatrix(); eye.updateMatrixWorld();
+    eye.rotation.order = 'YXZ'; eye.rotation.set(SIM.clamp(look.pitch + turn.y, -1.2, 1.45) - ky * 0.0012, -look.yaw - turn.x - kx * 0.0012, look.bank - kx * 0.0006); eye.fov = look.fov; eye.aspect = ar; eye.updateProjectionMatrix(); eye.updateMatrixWorld();
   }
   const P3 = V();
   function toScreen(p) { // also right for what is behind you: it lands off the nearest edge
@@ -500,7 +581,7 @@ window.V3 = (() => {
     bloom = new T.UnrealBloomPass(new T.Vector2(4, 4), 0.2, 0.55, 0.9); composer.addPass(bloom); composer.addPass(new T.OutputPass());
   }
   function fit3() {
-    const most = (CHEAP ? 0.25e6 : [2.1e6, 1.2e6, 0.85e6, 0.5e6][level]), q = Math.min(1, Math.sqrt(most / (canvas.width * canvas.height))), w = Math.round(canvas.width * q), h = Math.round(canvas.height * q);
+    const most = (CHEAP ? 0.25e6 : [2.1e6, 1.1e6, 0.8e6, 0.5e6][level]), q = Math.min(1, Math.sqrt(most / (canvas.width * canvas.height))), w = Math.round(canvas.width * q), h = Math.round(canvas.height * q);
     gl.setPixelRatio(1); gl.setSize(w, h, false); if (composer && !level) { composer.setPixelRatio(1); composer.setSize(w, h); bloom.setSize(w / 2, h / 2); } res.value.set(w, h);
     canvas3.style.cssText = `position:absolute;left:${canvas.offsetLeft}px;top:${canvas.style.marginTop || 0};width:${canvas.style.width};height:${canvas.style.height}`;
   }
@@ -516,54 +597,55 @@ window.V3 = (() => {
       else if (won || over) { const w = (i === 0) === won; F.x = (w ? (wide ? 36 : 62) : (wide ? 112 : 96)) + Math.sin(t * 0.9) * (w ? 9 : 4); F.y = w ? (wide ? 38 : 66) + Math.sin(t * 1.8) * 6 : (wide ? 22 : 30); F.hd = w ? 90 + Math.cos(t * 0.9) * -55 : -60 + Math.sin(t * 1.3) * 25; }
       else { F.x = (i ? (wide ? 126 : 104) : (wide ? 33 : 62)) + Math.sin(t * 0.8 + i * 2) * 5; F.y = (wide ? 31 - i * 3 : 62) + Math.sin(t * 1.3 + i) * 4; F.hd = 90 + Math.sin(t * 0.8 + i * 2 + 1.4) * -24; }
       bowl(F.x, F.y, K.pos); K.g.visible = !K.gone; pts.push(K.pos);
-      K.u.uBow.value = s.bow * 0.85; K.u.uRip.value = s.rip; K.u.uPh.value = s.ph; K.halo.material.opacity = mood === 'night' ? 0.16 : 0;
+      K.u.uBow.value = s.bow * 0.6; K.u.uRip.value = s.rip; K.u.uPh.value = s.ph; K.halo.material.opacity = mood === 'night' ? 0.16 : 0;
     }
     if (play && R.outcome) { if (R.kites[1].free > 1.5) pts.splice(1, 1); else if (R.kites[0].free > 2.2) pts.splice(0, 1); }
-    if (c) pts.push(bowl(c.x, c.y, bite.position)); else if (play && R.outcome && state.cutT < 1.6) pts.push(bowl(R.outcome.x, R.outcome.y, bite.position));
-    if (play && !R.outcome) { const k = R.kites[0]; pts.push(bowl(fake[0].x + k.vx * 0.3, Math.max(4, fake[0].y + k.vy * 0.3), lead)); } // look where your kite is going
+    if (c) pts.push(bite.position); else if (play && R.outcome && state.cutT < 1.6) pts.push(bowl(R.outcome.x, R.outcome.y, bite.position));
+    if (play && !R.outcome) { const k = R.kites[0]; pts.push(bowl(fake[0].x + k.vx * 0.3 * (1 - k.twirl), Math.max(4, fake[0].y + k.vy * 0.3 * (1 - k.twirl)), lead)); } // look where your kite is going
     watch(dt, pts, c || (play && R.outcome) ? 0.62 : 0, !(c || (play && R.outcome)));
     const slow = dt * (play ? Math.max(0.1, state.rate) : 1), live = scene === 'pause' ? 0 : slow;
     for (const i of [0, 1]) {
       const k = R.kites[i], K = kites[i], C = cloth[i], out = play ? (k.attached ? k.lineSpeed : 0) : Math.sin(t * 0.8 + i * 2) * 4;
-      pose(K.g, fake[i].x, fake[i].y, fake[i].hd, sized(K.pos) * (won || over ? 1.5 : 1), SIM.clamp(C.roll * 0.8, -0.62, 0.62), SIM.clamp(C.pitch * 0.8, -0.34, 0.42), flyers[i].hi, C.lx, C.ly); K.knot.set(0, 0.14, 0.5).applyMatrix4(K.g.matrixWorld);
+      pose(K.g, fake[i].x, fake[i].y, fake[i].hd, sized(K.pos) * (won || over ? 1.5 : play ? farOff(k) : 1), SIM.clamp(C.roll * 0.6, -0.4, 0.4), SIM.clamp(C.pitch * 0.7, -0.28, 0.45), flyers[i].hi, C.lx, C.ly); K.knot.set(0, 0.14, 0.5).applyMatrix4(K.g.matrixWorld);
       stepFlyer(i, live, out, play && k.attached ? k.pull * k.tension : 0.3, K.pos, play ? state.slide[i] * 1.6 : t * 2 * (i ? -1 : 1));
       const held = !play || k.attached, B = bridles[i]; B.m.visible = !K.gone && held && !(won && i) && !(over && !i); if (B.m.visible) B.set([a.set(0, 0.62, 0.02).applyMatrix4(K.g.matrixWorld), K.knot, b.set(0, -0.5, 0.02).applyMatrix4(K.g.matrixWorld)]);
       const wind = play ? SIM.wind(R, fake[i].x, fake[i].y) : 6; for (const q of K.tails) { q.m.visible = !K.gone; if (!K.gone) q.step(K.g, live, wind, t); }
       if (live > 0) waves[i].step(live, play ? k.tension : 0.75, flyers[i].v * 0.055 * (CALM ? 0.3 : 1), (CALM ? 3 : 8) * (1.5 - (play ? k.tension : 0.6)) * air.value, play && !CALM ? SIM.clamp((k.strain - 45) / 55, 0, 1) : 0, c ? along(k.pts, c) : -1, CALM ? 0 : 1 + Math.min(4, k.slide * 0.3), c ? (i ? -0.5 : 0.5) : 0);
     }
+    if (play) { for (const i of [0, 1]) stepSlack(i, live); meet(c, dt); } if (c) bite.position.copy(sawAt);
     for (const i of [0, 1]) { // strings
       const k = R.kites[i], L = lines[i], u = L.u; trails[i].m.visible = false; if ((play && !k.attached) || (won && i) || (over && !i)) { L.m.visible = false; continue; }
       if (play) {
-        L.set(ropeTo(k.pts, c, k, i)); u.uRed.value = SIM.clamp((k.strain - 40) / 40, 0, 1); u.uHot.value = c ? k.heat : 0; u.uFresh.value = k.fresh; u.uRun.value = state.slide[i] * 0.4; u.uPx.value = wide ? 4.8 : 4.4;
+        L.set(strung(i, c)); u.uRed.value = SIM.clamp((k.strain - 40) / 40, 0, 1); u.uHot.value = c ? k.heat : 0; u.uFresh.value = k.fresh; u.uRun.value = state.slide[i] * 0.4; u.uPx.value = wide ? 1.9 : 1.8;
         const q = cloth[i].trail; if (q.length > 2 && !LOW) trails[i].set(q.map((p, j) => bowl(p.x, p.y, pool[j])));
       } else {
         const F = fake[i], q = [reelTop(i, pool[0]), pool[1].copy(flyers[i].lo), pool[2].copy(flyers[i].hi)], K = kites[i].knot; for (let j = 1; j <= 48; j++) { const f = j / 48, p = bowl(lerp(k.ax, F.x, f * (0.65 + 0.35 * f)) + waves[i].at(waves[i].a, f), F.y * f, pool[j + 2]); if (f < 0.12) p.lerp(pool[2], 1 - f / 0.12); if (f > 0.8) p.lerp(K, ((f - 0.8) / 0.2) ** 2); q.push(p); }
-        L.set(q); u.uRed.value = u.uHot.value = u.uFresh.value = 0; u.uRun.value = t * 0.5; u.uPx.value = 4.8;
+        L.set(q); u.uRed.value = u.uHot.value = u.uFresh.value = 0; u.uRun.value = t * 0.5; u.uPx.value = 1.9;
       }
-      u.uEdge.value.set(mood === 'night' ? '#ffe9b8' : '#ffffff');
+      u.uEdge.value.set(mood === 'night' ? '#ffe9b8' : MANJHA[i]);
     }
-    torn.forEach((L, i) => { const d = play ? R.debris[i] : null; if (!d || d.pts.length < 2) { L.m.visible = false; return; } L.u.uCol.value.set(SKIN[d.id].string); L.u.uA.value = SIM.clamp(1.6 - state.cutT * 0.6, 0, 1); L.u.uPx.value = 4.4; L.set(ropeTo(d.pts, null, null)); });
+    torn.forEach((L, i) => { const d = play ? R.debris[i] : null; if (!d || d.pts.length < 2) { L.m.visible = false; return; } L.u.uCol.value.set(MANJHA[d.id]); L.u.uA.value = SIM.clamp(1.6 - state.cutT * 0.6, 0, 1); L.u.uPx.value = 1.8; L.set(ropeTo(d.pts)); });
     const O = play && !R.outcome ? R.loot.kite : null; loot.visible = !!O; lootTail.m.visible = !!O;
     if (O) {
       const x = lerp(O.px, O.x, blend), y = lerp(O.py, O.y, blend), q = []; pose(loot, x, y, 90 + Math.sin(t * 2.2 + O.ph) * 35, 1, Math.sin(t * 1.7) * 0.5); loot.scale.setScalar(sized(loot.position) * 0.75); lootGlow.material.opacity = 0.55 + 0.25 * Math.sin(t * 5);
       for (let j = 0; j < 12; j++) q.push(bowl(x - j * 0.42, y - j * 0.55 + Math.sin(t * 5 - j * 0.5) * 0.09 * j, pool[j])); lootTail.set(q);
     }
-    bite.visible = !!c || (play && !!R.outcome && state.cutT < 0.5); if (bite.visible) { const e = R.outcome ? 7 * (1 - state.cutT * 2) : 1.1 + Math.min(1.5, (R.pench.edge || 0) * 0.14) + fx() * 0.35; bite.scale.setScalar(Math.max(0.01, e * bite.position.distanceTo(eye.position) / 24)); bite.material.color.setRGB(2.6, 2, 1); }
+    bite.visible = !!c || (play && !!R.outcome && state.cutT < 0.5); if (bite.visible) { const e = R.outcome ? 3 * (1 - state.cutT * 2) : 0.6 + Math.min(1.5, (R.pench.edge || 0) * 0.14) + fx() * 0.35; bite.scale.setScalar(Math.max(0.01, e * bite.position.distanceTo(eye.position) / 24)); bite.material.color.setRGB(2.6, 2, 1); }
     const cheer = won ? 1 : play ? state.cheer : 0.12;
     crowd.forEach((m, j) => { const w = m.geometry.attributes.who; for (let i = 0; i < w.count; i++) { const want = hash(i * 7 + j * 31 + Math.floor(t / 1.7) * 17) < 0.14 + cheer * 0.9 ? 1 : 0, v = w.getY(i); w.setY(i, v + (want - v) * Math.min(1, dt * 7)); } w.needsUpdate = true; });
     stepOthers(dt, t); stepLamps(t); stepFlock(); stepScraps(); stepStars(dt); gust.visible = play && !LOW; if (gust.visible) stepGust(R);
-    if (level < 2 && frames % 3 === 0) gl.shadowMap.needsUpdate = true;
+    if (level < 2 && frames % (level ? 8 : 3) === 0) gl.shadowMap.needsUpdate = true;
     if (composer && !level) composer.render(); else gl.render(scene3, eye);
   }
   // ---- What the flat canvas adds on top: aim, strain, health and words ------------------------------------------------------
-  function arrow(x, y, a, size, fill) { ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.scale(size, size); ctx.fillStyle = fill; ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(22, 0); ctx.lineTo(-12, 16); ctx.lineTo(-5, 0); ctx.lineTo(-12, -16); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore(); }
+  function arrow(x, y, a, size, fill) { ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.scale(size, size); ctx.fillStyle = fill; ctx.strokeStyle = 'rgba(10,15,26,.6)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(22, 0); ctx.lineTo(-12, 16); ctx.lineTo(-5, 0); ctx.lineTo(-12, -16); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore(); }
   function over() {
     const R = state.R, t = state.clock, k = R.kites[0], c = R.pench.crossings[0], K = kites[0];
     if (k.attached && !R.outcome) { // where the nose points: what a pull will do
       const x0 = lerp(k.px, k.x, blend), y0 = lerp(k.py, k.y, blend), hd = lerp(k.phd, k.hd, blend) * SIM.RAD, p = spot(x0, y0), q = spot(x0 + Math.cos(hd) * 3, y0 + Math.sin(hd) * 3), l = Math.hypot(q.x - p.x, q.y - p.y) || 1, dx = (q.x - p.x) / l, dy = (q.y - p.y) / l;
       const px = K.g.scale.x / K.pos.distanceTo(eye.position) / Math.tan(eye.fov * SIM.RAD / 2) * H / 2, r = px * (k.strain < 15 ? 1.3 : 1.75), len = 46;
       ctx.lineCap = 'round'; ctx.globalAlpha = 0.7 + 0.3 * (1 - k.tension);
-      for (const [col, w] of [[mood === 'night' ? INK : CREAM, 8], [M.ink, 4]]) {
+      for (const [col, w] of [['rgba(10,15,26,.45)', 5.5], ['#ffffff', 2.5]]) {
         ctx.strokeStyle = ctx.fillStyle = col; ctx.lineWidth = w; ctx.setLineDash([9, 8]); ctx.beginPath(); ctx.moveTo(p.x + dx * r, p.y + dy * r); ctx.lineTo(p.x + dx * (r + len), p.y + dy * (r + len)); ctx.stroke(); ctx.setLineDash([]);
         ctx.save(); ctx.translate(p.x + dx * (r + len + 8), p.y + dy * (r + len + 8)); ctx.rotate(Math.atan2(dy, dx)); ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-7, 9); ctx.lineTo(-7, -9); ctx.closePath(); ctx.fill(); if (w > 4) { ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.stroke(); } ctx.restore();
       }
@@ -574,14 +656,14 @@ window.V3 = (() => {
       const p = spot(O.x, O.y); if (p.x < -10 || p.x > W + 10 || p.y < 60 || p.y > H) { const X = SIM.clamp(p.x, 44, W - 130), Y = SIM.clamp(p.y, 150, H - 130); arrow(X, Y, Math.atan2(p.y - Y, p.x - X), 1.08 + 0.08 * Math.sin(t * 5), '#ffd23c'); }
       else if (O.t < 3.5 || state.save.caught < 2) label('Loose kite!', SIM.clamp(p.x, 84, W - 160), p.y - 58, 26, INK);
     }
-    if (R.outcome && state.cutT < 0.6) { const u = state.cutT / 0.6, p = spot(R.outcome.x, R.outcome.y); ctx.globalAlpha = 1 - u; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 16 * (1 - u) + 1; ctx.beginPath(); ctx.arc(p.x, p.y, 20 + 240 * Math.sqrt(u), 0, 7); ctx.stroke(); ctx.globalAlpha = 1; }
+    if (R.outcome && state.cutT < 0.6) { const u = state.cutT / 0.6, p = spot(R.outcome.x, R.outcome.y); ctx.globalAlpha = (1 - u) * 0.4; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 5 * (1 - u) + 1; ctx.beginPath(); ctx.arc(p.x, p.y, 20 + 240 * Math.sqrt(u), 0, 7); ctx.stroke(); ctx.globalAlpha = 1; }
     if (c) { // both strings' health, right at the crossing
-      const p = spot(c.x, c.y), near = R.kites.some(v => { const q = spot(v.x, v.y); return Math.hypot(q.x - p.x, q.y - p.y) < 90; }), y = near ? Math.min(H - 150, p.y + 46) : Math.max(120, p.y - 66);
+      const p = toScreen(aim.copy(sawAt)), near = R.kites.some(v => { const q = spot(v.x, v.y); return Math.hypot(q.x - p.x, q.y - p.y) < 90; }), y = near ? Math.min(H - 150, p.y + 46) : Math.max(120, p.y - 66);
       R.kites.forEach((v, i) => { const on = R.pench.loser === i; bar(p.x - 48, y + i * 21 + (on && !CALM ? (fx() - 0.5) * 3 : 0), 96, 12, v.health / 100, on ? RED : SKIN[i].main); });
     }
     for (const o of popups) { const p = spot(o.x, o.y); ctx.globalAlpha = Math.min(1, o.life); label(o.s, p.x, p.y - 70 - (1.6 - o.life) * 24, 30, INK); } ctx.globalAlpha = 1;
     drawShouts(); if (R.outcome && state.cutT < 0.14 && !CALM) { ctx.fillStyle = `rgba(255,255,255,${0.55 * (1 - state.cutT / 0.14)})`; ctx.fillRect(0, 0, W, H); }
   }
   fit3();
-  return { on: true, can: true, chip, get level() { return level; }, set level(v) { level = Math.min(3, v); }, get busy() { return busy; }, draw: draw3, over, fit: fit3, burst, event, still, waves, flyers, spot, toScreen, eye, gl, kites, look, scene3, get composer() { return composer; }, hide() { canvas3.style.display = 'none'; } };
+  return { on: true, can: true, chip, get level() { return level; }, set level(v) { level = Math.min(3, v); }, get busy() { return busy; }, draw: draw3, over, fit: fit3, burst, event, still, waves, flyers, spot, toScreen, eye, gl, kites, look, turn, sun, hemi, domeU, palms, HANDS, GRASP, hands: palms, DAY, scene3, get composer() { return composer; }, hide() { canvas3.style.display = 'none'; } };
 })();

@@ -18,6 +18,8 @@ A = sys.argv[sys.argv.index("--") + 1:]
 MODELS, OUT, ONLY = A[0], A[1], set(A[2:])
 sys.path.insert(0, MODELS)
 import _shared as S
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import people3d as H
 
 BALL, LATHE, TUBE, BOX = S.ball, S.lathe, S.tube, S.box
 
@@ -201,32 +203,9 @@ want = lambda n: not ONLY or n in ONLY
 for n, (p, size) in K.items():
     if want(n):
         detail(0.7); out[n] = paper(n, p, size)
-for n, src in (("fly_you", "flyer_you"), ("fly_rival", "flyer_rival")):
-    if want(n):
-        detail(1.0); m, root = model("rooftop_person", {**JOBS[src], "pose": "reel"}); ps = []
-        for t in (0.0, 0.25, 0.5, 0.75):  # ready, right hand high, left hand high, letting it run
-            m.animate(root, t); ps.append(tris(root))
-        out[n] = pack(n, ps, reach=0.6)
-for n, q in (("firki_you", {"wear": "shirt", "cloth": "#d81e78", "trim": "#ffe08a", "legs": "#3d4a78", "head": "cap", "hat": "#2f8fd0", "child": True, "skin": "#b5764a"}),
-             ("firki_rival", {"wear": "kurta", "cloth": "#e8743b", "trim": "#fff0d0", "legs": "#f3ead8", "head": "bun", "child": True, "skin": "#9c6038"})):
-    if want(n):  # the child who holds the charkhi
-        detail(0.9); m, root = model("rooftop_person", {**q, "pose": "firki"}); ps = []
-        for t in (0.25, 0.75):
-            m.animate(root, t); ps.append(tris(root))
-        out[n] = pack(n, ps, reach=0.6)
 for n, c in (("reel_you", "#3a2a86"), ("reel_rival", "#00625f")):
     if want(n):
         detail(0.8); _, root = model("charkhi", {"string": c}); out[n] = pack(n, [tris(root)], reach=0.4, ground=None, dark=0.45)
-for i in range(6):
-    n = f"crowd{i}"
-    if want(n):
-        detail(0.5); p = dict(JOBS[n + "_idle"], pose="idle")
-        m, root = model("rooftop_person", p); body = root.children[-1] if root.children[-1].name.startswith("body") else next(c for c in root.children if c.name.startswith("body"))
-        m.animate(root, 0.25); ps = [tris(root)]
-        body["pose"] = "cheer"
-        for t in (0.25, 0.75):
-            m.animate(root, t); ps.append(tris(root))
-        out[n] = pack(n, ps, reach=0.6)
 for i in range(6):
     p = {k: v for k, v in JOBS[f"house{i}"].items() if k != "part"}
     for n, q, cut in ((f"house{i}", 0.55, 1.7), (f"far{i}", 0.2, 5.5)):
@@ -242,6 +221,19 @@ for n in ("temple", "clock", "dome", "palm"):
         detail(0.4); _, root = model("skyline", JOBS[n]); out[n] = pack(n, [tris(root)], cut=3.0, reach=1.6, front=n != "palm")
 if want("terrace"):
     detail(0.75); _, root = model("terrace", {}); out["terrace"] = pack("terrace", [tris(root)], cut=2.0, reach=1.0, ground=None)
+
+# ---- Natural people and your own hands (people3d.py) ----
+if want("hand"):
+    wipe(); out["hand"] = pack("hand", H.hand(), reach=0.05, ground=None, dark=0.75)
+for n, q, ps, hi in (("man_fly", {"wear": "kurta", "cloth": "#1f7f78", "legs": "#e6dfd0"}, H.REEL, 2600), ("kid_reel", {"wear": "shirt", "cloth": "#a83a5c", "trim": "#2f5f8f", "legs": "#39465e", "head": "cap", "size": 0.8}, H.HOLD, 5200)):
+    if want(n):
+        wipe(); out[n] = pack(n, H.person(poses=ps, tris=hi, voxel=0.011, **q), reach=0.35)
+for i, q in enumerate(({"wear": "kurta", "cloth": "#e4dccb", "legs": "#e9e4d8"}, {"wear": "sari", "cloth": "#a8323e", "trim": "#d9a441", "head": "bun"}, {"wear": "shirt", "cloth": "#5b7fa6", "legs": "#2f3540"},
+                       {"wear": "shirt", "cloth": "#c9a13a", "legs": "#5a5348", "head": "cap", "trim": "#8c2f2f", "size": 0.82}, {"wear": "sari", "cloth": "#2f7a5a", "head": "long"}, {"wear": "shirt", "cloth": "#d8d4cc", "legs": "#4a5a74", "skin": "#74492e"})):
+    if want(f"man{i}"):
+        wipe(); out[f"man{i}"] = pack(f"man{i}", H.person(poses=[H.REST] + H.CHEER, **q), reach=0.35)
+    if want(f"mini{i}"):  # the same person, for roofs far off
+        wipe(); out[f"mini{i}"] = pack(f"mini{i}", H.person(poses=[H.REST] + H.CHEER, tris=420, voxel=0.02, **q), reach=0.35)
 
 if ONLY and os.path.exists(OUT):
     old = open(OUT, encoding="utf-8").read(); old = json.loads(old[old.index("{"):old.rindex("}") + 1]); old.update(out); out = old

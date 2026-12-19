@@ -162,7 +162,7 @@ function stepCloth(k, dt, R) {
   const u = t * 2.6 + k.id * 9, calm = CALM ? 0.3 : 1, air = (0.25 + loose * 0.75) * w / 6 * calm;
   // Twirling, the sheet banks into the turn by one fixed amount and holds it: gusts and slip would rock it once per turn.
   const free = k.attached ? 1 - Math.min(1, Math.abs(k.w) / 130) : 1, bank = k.attached ? SIM.clamp(k.w * 0.0016, -0.34, 0.34) : SIM.clamp(turn * 0.07, -0.75, 0.75);
-  const aim = bank + free * (SIM.unrest(R, 11 + k.id, u) * 0.6 * air - SIM.clamp(slip * 0.045, -0.5, 0.5)), lift = 0.16 * loose - 0.34 * k.pull * k.tension + free * (SIM.unrest(R, 21 + k.id, u * 1.2) * 0.3 * air - along * 0.006);
+  const aim = bank + free * (SIM.unrest(R, 11 + k.id, u) * 0.6 * air - SIM.clamp(slip * 0.045, -0.5, 0.5)), lift = 0.16 * loose + 0.2 * (k.twirl || 0) - 0.34 * k.pull * k.tension + free * (SIM.unrest(R, 21 + k.id, u * 1.2) * 0.3 * air - along * 0.006);
   const f = Math.min(1, dt * 2.5); c.lx += (SIM.unrest(R, 31 + k.id, u * 0.35) * 0.16 * air - c.lx) * f; c.ly += (SIM.unrest(R, 41 + k.id, u * 0.35) * 0.12 * air - c.ly) * f; // the whole kite leans slowly on the wind, whichever way its nose points
   for (let n = 0; n < 2; n++) { // springs, in two half steps so they never blow up: roll and pitch overshoot and settle, the bow snaps
     const h = dt / 2; c.vr += ((aim - c.roll) * 90 - c.vr * 11) * h; c.roll += c.vr * h; c.vp += ((lift - c.pitch) * 90 - c.vp * 11) * h; c.pitch += c.vp * h;
@@ -241,6 +241,7 @@ function drawShouts() {
   for (const b of shouts) {
     const k = b.who, q = k && spot(k.x, k.y), X = SIM.clamp(k ? q.x + 62 : b.x, 90, W - 220), Y = SIM.clamp(k ? q.y - 74 : b.y, state.R.outcome ? H * 0.46 : 110, H - 130), a = Math.min(1, b.t * 8, (1.9 - b.t) * 4), p = Math.min(1, 0.6 + b.t * 4); if (a <= 0) continue;
     ctx.save(); ctx.globalAlpha = a; ctx.translate(X, Y - b.t * 6); ctx.scale(p, p); ctx.font = `bold 24px ${FONT}`; const w = ctx.measureText(b.s).width + 30;
+    if (slim()) { panel(-w / 2, -20, w, 40); ctx.fillStyle = k ? (k.id ? '#3cc9bf' : YOU.main) : '#ffffff'; ctx.fillRect(-12, 18, 24, 3); text(b.s, 0, -1, 24, INK); ctx.restore(); continue; }
     ctx.fillStyle = k ? (SKIN[k.id].main) : CREAM; ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.roundRect(-w / 2, -20, w, 38, 15); ctx.moveTo(-w / 2 + 22, 16); ctx.lineTo(-w / 2 + 10, 34); ctx.lineTo(-w / 2 + 42, 17); ctx.fill(); ctx.stroke(); ctx.fillRect(-w / 2 + 22, 10, 19, 8);
     text(b.s, 0, -1, 24, k && k.id ? '#ffffff' : INK); ctx.restore();
   }

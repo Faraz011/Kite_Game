@@ -23,6 +23,7 @@
 <script src="look.js"></script>
 <script src="vendor/three.js"></script>
 <script src="assets/meshes.js"></script>
+<script src="assets/real.js"></script>
 <script>
 'use strict';
 // The one-shot's starter: only what the checks read. Keep the fixed step, the clock hook,
@@ -52,23 +53,30 @@ const events = []; // window.game.events: anything the game wants a run to see
 const canvas = document.getElementById('game');
 const main = canvas.getContext('2d');
 let ctx = main; // drawHUD points it at a stored picture for a moment
+let turned = false;
 function fit() { // fills the window at any size and pixel ratio
-  const ar = Math.max(0.45, Math.min(2.3, innerWidth / Math.max(1, innerHeight)));
-  const short = Math.max(720, Math.min(900, Math.min(innerWidth, innerHeight) * 0.85)); // a bigger window shows more sky, not bigger panels
-  if (ar >= 1) { H = Math.round(Math.max(short, 1180 / ar)); W = Math.round(H * ar); } else { W = Math.round(short); H = Math.round(W / ar); }
-  const k = Math.min(innerWidth / W, innerHeight / H);
+  turned = innerHeight > innerWidth && matchMedia('(pointer: coarse)').matches; // a phone held upright: the game lies on its side, so you turn the phone, locked or not
+  const VW = turned ? innerHeight : innerWidth, VH = turned ? innerWidth : innerHeight, b = document.body.style;
+  Object.assign(b, turned ? { position: 'absolute', left: 0, top: 0, width: VW + 'px', height: VH + 'px', transformOrigin: '0 0', transform: `translateX(${innerWidth}px) rotate(90deg)` } : { position: '', width: '', height: '', transform: '' });
+  const ar = Math.max(1.5, Math.min(2.3, VW / Math.max(1, VH))); // always landscape: a tall window gets a wide picture in its middle
+  const short = VH < 480 ? 600 : Math.max(720, Math.min(900, VH * 0.85)); // a bigger window shows more sky, not bigger panels; a phone gets bigger words
+  H = Math.round(Math.max(short, (VH < 480 ? 1000 : 1180) / ar)); W = Math.round(H * ar);
+  const k = Math.min(VW / W, VH / H);
   const s = PIXEL ? Math.max(1, Math.floor(k)) : k;
   const r = PIXEL ? 1 : s * Math.min(2, devicePixelRatio || 1); // more than 2 costs a phone a lot and shows little
   canvas.width = Math.round(W * r); canvas.height = Math.round(H * r);
   canvas.style.width = Math.round(W * s) + 'px'; canvas.style.height = Math.round(H * s) + 'px';
-  canvas.style.marginTop = Math.max(0, Math.floor((innerHeight - H * s) / 2)) + 'px';
+  canvas.style.marginTop = Math.max(0, Math.floor((VH - H * s) / 2)) + 'px';
   canvas.style.imageRendering = PIXEL ? 'pixelated' : 'auto';
   ctx.setTransform(r, 0, 0, r, 0, 0); ctx.imageSmoothingEnabled = !PIXEL; ctx.imageSmoothingQuality = 'high';
   if (window.V3) V3.fit();
 }
 addEventListener('resize', () => { fit(); drawFrame(); }); fit(); // redrawn at once, so turning a phone never flashes
 function clear(c) { ctx.fillStyle = c; ctx.fillRect(0, 0, W, H); }
+// In the realistic 3D view the words are plain white on dark glass; the flat picture keeps its paper look.
+const slim = () => !!(window.V3 && V3.on), GLASS = 'rgba(12,17,28,.5)', LIGHT = { '#2a1c33': '#ffffff', '#d4101c': '#ff8474', '#c2410c': '#ffb65c' };
 function text(s, x, y, size, c, align = 'center') {
+  if (slim()) c = LIGHT[c] || c;
   ctx.fillStyle = c; ctx.font = `bold ${size}px ${FONT}`; ctx.textAlign = align;
   ctx.textBaseline = 'middle'; ctx.fillText(s, x, y + size * 0.06); // Baloo 2 sits a little high
 }
@@ -84,53 +92,76 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => down.delete(e.code));
 addEventListener('blur', () => { down.clear(); letGo(); });
 
-// ---- The charkhi lever: touches, mouse and keys become one value L, 0 to 1 -------------------
-// Right side: an absolute track; the first finger keeps it. Elsewhere: tap = thumka, swipe = flip.
-let L = 0.35, leverPid = null, leverY = 0, usedTouch = false, notched = false;
-const gestures = new Map(); // pointer id -> where and when it went down
-const leverBox = () => { const len = Math.min(H * 0.46, 400), bot = H - (W > H ? 74 : 170), top = bot - len; return { x: W - 46, top, bot, len: bot - top }; };
+// ---- Your hands --------------------------------------------------------------------------------
+// A finger (or the mouse) takes the string in one hand, and that hand goes where the finger goes. Down pulls line in,
+// up past where you took hold lets it run, sideways leans it and turns the nose. Let go and reach again and the other
+// hand takes over: hand over hand. A tap is a thumka, a flick up leaves the charkhi running.
+let usedTouch = false, lastPalm = 1;
+const grips = new Map(); // pointer id -> the hand that holds it, in screen points
+const palm = () => ({ on: false, x: 0, y: 0, open: 0, t: 9 });
+const MINE = { palms: [palm(), palm()], steer: 0, pullV: 0, out: 0, free: 0, reel: 0, still: 9, phase: 0, haul: 0, keys: false }; // palms: 0 right, 1 left; V3 draws them
 const ICONS = () => [{ code: 'KeyP', x: W - 40, y: 142 }, { code: 'KeyM', x: W - 98, y: 142 }];
-function letGo() { leverPid = null; gestures.clear(); }
+function letGo() { grips.clear(); Object.assign(MINE, { palms: [palm(), palm()], steer: 0, pullV: 0, out: 0, free: 0, reel: 0, still: 9 }); if (window.V3 && V3.turn) V3.turn.held = false; }
 function at(e) { // window pixels to logical pixels
+  if (turned) return { x: e.clientY * W / innerHeight, y: (innerWidth - e.clientX) * H / innerWidth };
   const r = canvas.getBoundingClientRect();
   return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height };
 }
+async function widen() { // a phone gives the game the whole screen, on its side, where the browser allows it
+  if (document.fullscreenElement || !document.documentElement.requestFullscreen) return;
+  try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape'); } catch { /* the turned picture does it instead */ }
+}
 addEventListener('pointerdown', e => {
   startAudio();
-  usedTouch = e.pointerType === 'touch';
+  usedTouch = e.pointerType === 'touch'; const p = at(e);
+  if (e.button === 2 && V3.on && scene === 'play') { grips.set(e.pointerId, { look: true, lx: p.x, ly: p.y }); V3.turn.held = true; return; } // the right mouse button only looks
   if (e.button > 0) return;
-  const p = at(e), b = leverBox();
-  if (scene === 'play' || scene === 'pause') for (const i of ICONS()) if (Math.hypot(p.x - i.x, p.y - i.y) < 30) { hit.add(i.code); return; }
-  if (scene !== 'play') { hit.add('Tap'); return; }
-  if (p.x > W - 170 && p.y > b.top - 60) {
-    if (leverPid === null) { leverPid = e.pointerId; leverY = p.y; }
-  } else gestures.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.timeStamp, done: false });
+  if (scene === 'play' || scene === 'pause') for (const i of ICONS()) if (Math.hypot(p.x - i.x, p.y - i.y) < 34) { hit.add(i.code); return; }
+  if (scene !== 'play') { hit.add('Tap'); if (usedTouch && scene === 'title') widen(); return; }
+  const busy = [...grips.values()].map(g => g.i); if (busy.length > 1) return;
+  const i = busy.length ? 1 - busy[0] : p.x < W * 0.3 ? 1 : p.x > W * 0.7 ? 0 : 1 - lastPalm; lastPalm = i;
+  grips.set(e.pointerId, { i, x: p.x, y: p.y, x0: p.x, y0: p.y, ly: p.y, top: p.y, sx: p.x - MINE.steer * tune.steer_reach * H, t: e.timeStamp, up: 0, pt: e.timeStamp, py: p.y });
+  MINE.free = 0; buzz(6);
 });
 addEventListener('pointermove', e => {
-  if (e.pointerId === leverPid) { leverY = at(e).y; return; }
-  const g = gestures.get(e.pointerId); if (!g || g.done) return;
-  const S = Math.min(innerWidth, innerHeight), dx = e.clientX - g.x, dy = e.clientY - g.y;
-  if (e.timeStamp - g.t <= 350 && Math.abs(dx) >= 0.1 * S && Math.abs(dx) >= 2 * Math.abs(dy)) { g.done = true; hit.add('KeyQ'); }
+  const g = grips.get(e.pointerId); if (!g) return; const p = at(e);
+  if (g.look) { const T = V3.turn, k = 2.2 / H; T.x = SIM.clamp(T.x - (p.x - g.lx) * k, -2.6, 2.6); T.y = SIM.clamp(T.y + (p.y - g.ly) * k, -1.2, 1.2); g.lx = p.x; g.ly = p.y; return; }
+  const ms = Math.max(1, e.timeStamp - g.pt); g.up += ((g.py - p.y) / H / ms * 1000 - g.up) * Math.min(1, ms / 40); g.pt = e.timeStamp; g.py = p.y; g.x = p.x; g.y = p.y;
 });
 function pointerEnd(e) {
-  if (e.pointerId === leverPid) { leverPid = null; return; }
-  const g = gestures.get(e.pointerId); gestures.delete(e.pointerId);
-  if (!g || g.done || e.type === 'pointercancel') return;
-  const S = Math.min(innerWidth, innerHeight);
-  if (e.timeStamp - g.t <= 250 && Math.hypot(e.clientX - g.x, e.clientY - g.y) <= 0.04 * S) hit.add('Space');
+  const g = grips.get(e.pointerId); if (!g) return; grips.delete(e.pointerId); if (g.look) { V3.turn.held = false; return; }
+  if (e.type === 'pointercancel') return;
+  if (e.timeStamp - g.t <= 220 && Math.hypot(g.x - g.x0, g.y - g.y0) <= 0.035 * H) hit.add('Space');
+  else if (g.up > 1.1 && e.timeStamp - g.pt < 70 && g.y < g.y0 - 0.06 * H) { MINE.free = tune.flick_run; buzz(12); }
 }
 addEventListener('pointerup', pointerEnd); addEventListener('pointercancel', pointerEnd);
 addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('visibilitychange', () => { if (document.hidden && scene === 'play') { scene = 'pause'; letGo(); } });
-function leverUpdate(dt) {
-  const was = notched; notched = false;
-  if (leverPid !== null) {
-    const b = leverBox(); L = SIM.clamp((b.bot - leverY) / b.len, 0, 1);
-    if (L >= 0.25 && L <= 0.45) { L = 0.35; notched = true; }
-  } else if (down.has('KeyW')) L = Math.min(1, L + dt / tune.ramp_time);
-  else if (down.has('KeyS')) { L = 0.35; notched = true; }
-  else L = Math.max(0, L - dt / tune.spring_time);
-  if (notched && !was) { tone(1400, 0.03, 'square', 0.08); if (leverPid !== null && navigator.vibrate) navigator.vibrate(8); }
+const key = (...codes) => codes.some(c => down.has(c));
+function handsUpdate(dt) { // what your hands do to the string this step: MINE.reel and MINE.steer go to the rules
+  const M = MINE, soft = r => 1 - Math.exp(-dt * r); let fall = 0, out = 0, lead = null;
+  for (const p of M.palms) { p.on = false; p.t += dt; }
+  for (const g of grips.values()) {
+    if (g.look) continue; lead = g; const dy = (g.y - g.ly) / H; g.ly = g.y; if (dy > 0) fall += dy;
+    g.top = Math.min(g.top, g.y); if (g.y - g.top > 0.03 * H) { g.y0 = Math.min(g.y0, g.top); g.top = g.y; } // pulling again: this is the new place it was taken
+    const up = (g.y0 - g.y) / H - tune.push_out; if (up > 0) out = Math.max(out, Math.min(1, 0.45 + up * 5));
+    Object.assign(M.palms[g.i], { on: true, x: g.x, y: g.y, t: 0 });
+  }
+  const pull = key('KeyW', 'ArrowDown'), give = key('KeyS', 'ArrowUp'), side = (key('KeyD', 'ArrowRight') ? 1 : 0) - (key('KeyA', 'ArrowLeft') ? 1 : 0);
+  if (!lead && (pull || give)) { // keys work the same two hands: W hauls hand over hand, S holds them up and open
+    const was = M.phase, reachY = f => { const q = Math.min(1, f / 0.8); return lerp(0.54, 0.9, q * q * (3 - 2 * q)); }; M.haul = pull ? Math.min(1, M.haul + dt / 0.9) : 0; if (pull) M.phase += dt * (1.5 + 1.3 * M.haul); // keep W down and the hands speed up
+    const i = Math.floor(M.phase) % 2, y = give ? 0.46 : reachY(M.phase % 1);
+    if (pull) fall += Math.max(0, y - (Math.floor(was) === Math.floor(M.phase) ? reachY(was % 1) : y)) * 1.25;
+    else out = 1; Object.assign(M.palms[i], { on: true, x: W * (0.5 + M.steer * 0.1 + (i ? -0.02 : 0.02)), y: H * y, t: 0 });
+  }
+  M.keys = !lead && (pull || give); if (!pull) M.haul = 0;
+  if (M.free > 0) { M.free -= dt; out = Math.max(out, 1); }
+  const v = fall / dt * tune.pull_gain * 1.6; M.pullV += (v - M.pullV) * (v > M.pullV ? soft(26) : out ? soft(30) : soft(1 / tune.pull_rest));
+  M.out = out; M.reel = M.pullV > 0.5 && !out ? -Math.min(tune.reel_max, M.pullV) : out * tune.dheel_rate;
+  for (const p of M.palms) p.open += ((out ? 1 : 0) - p.open) * soft(12);
+  const reach = tune.steer_reach * H; M.still = lead || side || M.keys ? 0 : M.still + dt;
+  if (lead) { const s = (lead.x - lead.sx) / reach; if (Math.abs(s) > 1) lead.sx = lead.x - Math.sign(s) * reach; M.steer += (SIM.clamp(s, -1, 1) - M.steer) * soft(18); } // past the end it waits there, so turning back answers at once
+  else if (side) M.steer = SIM.clamp(M.steer + side * dt * 3.4, -1, 1); else if (M.still > tune.steer_back || M.keys) M.steer *= 1 - soft(2.6);
 }
 
 // ---- Audio: started on first input, mute on M --------------------------------------------
@@ -271,6 +302,7 @@ function drawString(k, skin) {
   const c = state.R.pench.crossings[0]; livePath(k, k.pts, c && [sx(c.x), sy(c.y)]); strokeString(skin, f, hot, state.slide[k.id], k.heat * (c ? 1 : 0.5), k.fresh); ctx.restore();
 }
 function bar(x, y, w, h, f, c) { // string left on the spool: the winds show as slanted threads
+  if (slim()) { h *= 0.62; ctx.fillStyle = 'rgba(255,255,255,.24)'; ctx.beginPath(); ctx.roundRect(x, y, w, h, h / 2); ctx.fill(); const q = w * SIM.clamp(f, 0, 1); if (q > 1) { ctx.fillStyle = c === RIVAL.main ? '#3cc9bf' : c; ctx.beginPath(); ctx.roundRect(x, y, q, h, h / 2); ctx.fill(); } return; }
   ctx.fillStyle = INK; ctx.beginPath(); ctx.roundRect(x - 3, y - 3, w + 6, h + 6, 7); ctx.fill();
   const v = w * SIM.clamp(f, 0, 1); ctx.save(); ctx.beginPath(); ctx.roundRect(x, y, w, h, 4); ctx.clip();
   ctx.fillStyle = '#e9dcc3'; ctx.fillRect(x, y, w, h); ctx.fillStyle = c; ctx.fillRect(x, y, v, h);
@@ -353,16 +385,18 @@ function tear(x, y, n, colors) { // throw n scraps from a point in the sky
 }
 function label(s, x, y, size, c, align = 'center') { // ink on a soft cream edge, readable on any sky
   ctx.font = `bold ${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-  ctx.strokeStyle = CREAM; ctx.lineWidth = size * 0.24; ctx.strokeText(s, x, y + size * 0.06); text(s, x, y, size, c, align);
+  ctx.strokeStyle = slim() ? 'rgba(10,15,26,.42)' : CREAM; ctx.lineWidth = size * (slim() ? 0.17 : 0.24); ctx.strokeText(s, x, y + size * 0.06); text(s, x, y, size, c, align);
 }
 function display(s, x, y, size, c, shade) { // big words, cut from two sheets of kite paper
   ctx.font = `800 ${size}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; const d = size * 0.055;
+  if (slim()) { ctx.save(); ctx.font = `700 ${size * 0.9}px ${FONT}`; ctx.shadowColor = 'rgba(8,14,30,.6)'; ctx.shadowBlur = size * 0.3; ctx.shadowOffsetY = size * 0.05; ctx.fillStyle = '#fffaf0'; ctx.fillText(s, x, y); ctx.restore(); return; }
   ctx.strokeStyle = INK; ctx.lineWidth = size * 0.2; ctx.strokeText(s, x + d, y + d); ctx.strokeText(s, x, y);
   ctx.strokeStyle = shade; ctx.lineWidth = size * 0.12; ctx.strokeText(s, x + d, y + d);
   ctx.strokeStyle = CREAM; ctx.strokeText(s, x, y); ctx.fillStyle = c; ctx.fillText(s, x, y);
 }
-function panel(x, y, w, h) { ctx.fillStyle = 'rgba(255,246,226,.95)'; ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.beginPath(); ctx.roundRect(x, y, w, h, 12); ctx.fill(); ctx.stroke(); }
+function panel(x, y, w, h) { if (slim()) { ctx.fillStyle = GLASS; ctx.beginPath(); ctx.roundRect(x, y, w, h, 14); ctx.fill(); return; } ctx.fillStyle = 'rgba(255,246,226,.95)'; ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.beginPath(); ctx.roundRect(x, y, w, h, 12); ctx.fill(); ctx.stroke(); }
 function plate(x, y, w, h, side, c) { // a name plate with a swallow tail in the kite's colour, like a flag
+  if (slim()) { panel(x, y, w, h); ctx.fillStyle = side ? '#3cc9bf' : c; ctx.beginPath(); ctx.roundRect(side ? x + w - 4 : x, y + 12, 4, h - 24, 2); ctx.fill(); return; }
   const X = v => side ? x + w - v : x + v; ctx.lineJoin = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
   ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(X(w - 24), y + 6); ctx.lineTo(X(w + 13), y + 6); ctx.lineTo(X(w), y + h / 2); ctx.lineTo(X(w + 13), y + h - 6); ctx.lineTo(X(w - 24), y + h - 6); ctx.closePath(); ctx.fill(); ctx.stroke();
   panel(x, y, w, h);
@@ -370,7 +404,7 @@ function plate(x, y, w, h, side, c) { // a name plate with a swallow tail in the
 let hudArt = null, hudKey = '', hudCtx = null;
 const LIVE = CHEAP || params.get('manual') === '1'; // a check reads the words as they are drawn
 function drawHUD() { // thin strips along the edges: the sky is for the kites. What rarely changes is drawn once and kept
-  const R = state.R, b = leverBox(), wind = SIM.wind(R, R.kites[0].x, R.kites[0].y);
+  const R = state.R, wind = SIM.wind(R, R.kites[0].x, R.kites[0].y);
   if (LIVE) drawPlates(R, wind);
   else {
     const key = [canvas.width, canvas.height, W, R.round, wind.toFixed(0), state.wins, scene, muted, usedTouch, R.kites.map(k => k.fresh > 0)].join();
@@ -379,7 +413,7 @@ function drawHUD() { // thin strips along the edges: the sky is for the kites. W
       const r = canvas.width / W; hudCtx.setTransform(r, 0, 0, r, 0, 0); ctx = hudCtx; drawPlates(R, Math.round(wind)); ctx = main;
     }
     const r = canvas.width / W, part = (x, y, w, h) => ctx.drawImage(hudArt, x * r, y * r, w * r, h * r, x, y, w, h);
-    part(0, 0, W, 190); part(W - 70, b.top - 16, 50, b.len + 32);
+    part(0, 0, W, 190);
   }
   drawGauges(R);
 }
@@ -391,7 +425,7 @@ function drawPlates(R, w) {
     text(i ? rival().name : 'You', tx, 31, 24, INK, 'left');
     if (k.fresh > 0) { label('Fresh manjha', x + pw / 2, 103, 21, INK); }
     for (let n = 0; n < tune.wins_needed; n++) { // a small kite for each round won
-      const kx = tx + bw - 10 - n * 24; ctx.fillStyle = n < state.wins[i] ? skin.second : '#dccfb6'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
+      const kx = tx + bw - 10 - n * 24; ctx.fillStyle = n < state.wins[i] ? (slim() ? '#ffffff' : skin.second) : slim() ? 'rgba(255,255,255,.12)' : '#dccfb6'; ctx.strokeStyle = slim() ? 'rgba(255,255,255,.75)' : INK; ctx.lineWidth = slim() ? 1.5 : 2.5;
       ctx.beginPath(); ctx.moveTo(kx, 20); ctx.lineTo(kx + 9, 30); ctx.lineTo(kx, 41); ctx.lineTo(kx - 9, 30); ctx.closePath(); ctx.fill(); ctx.stroke();
     }
   });
@@ -399,8 +433,8 @@ function drawPlates(R, w) {
   label(`Round ${R.round}`, wide ? hx - 12 : hx + 4, wide ? 40 : R.kites[0].fresh > 0 ? 130 : 96, 26, INK, wide ? 'right' : 'left');
   const wy = R.kites[0].fresh > 0 ? 162 : 128; label(`Wind ${w.toFixed(0)}`, wide ? hx + 12 : hx + 4, wide ? 40 : wy, 24, INK, 'left');
   const ax = wide ? hx + 96 : hx + 88, ay = wide ? 40 : wy; ctx.lineCap = 'round';
-  for (const [c, lw] of [[CREAM, 10], [INK, 4.5]]) { ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + al, ay); ctx.moveTo(ax + al - 8, ay - 8); ctx.lineTo(ax + al, ay); ctx.lineTo(ax + al - 8, ay + 8); ctx.stroke(); }
-  ICONS().forEach(drawIcon); drawRail();
+  for (const [c, lw] of slim() ? [['rgba(10,15,26,.4)', 6], ['#ffffff', 2.5]] : [[CREAM, 10], [INK, 4.5]]) { ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + al, ay); ctx.moveTo(ax + al - 8, ay - 8); ctx.lineTo(ax + al, ay); ctx.lineTo(ax + al - 8, ay + 8); ctx.stroke(); }
+  ICONS().forEach(drawIcon);
 }
 function drawGauges(R) { // what moves every frame
   const pw = W > H ? 268 : 218;
@@ -408,15 +442,16 @@ function drawGauges(R) { // what moves every frame
     const x = i ? W - pw - 14 : 14, tx = i ? x + 14 : x + 62, j = R.pench.loser === i && !CALM ? (fx() - 0.5) * 4 : 0;
     bar(tx + 2 + j, 49, pw - 80, 11, k.health / 100, SKIN[i].main); if (k.fresh > 0) bar(x + 12, 80, pw - 24, 7, k.fresh / tune.loot_time, '#ffc21a');
   });
-  drawLever(R.kites[0]);
-  const k = R.kites[0], by = H - 34, chip = (x, w, s, cd, max) => { // thumka and flip, filling as they come back
-    const ready = cd <= 0, y = by + (ready ? 0 : 3); ctx.beginPath(); ctx.roundRect(x, by - 16, w, 40, 11); ctx.fillStyle = INK; ctx.fill();
+  drawReel(R.kites[0]);
+  const k = R.kites[0], by = H - 34, chip = (x, w, s, cd, max) => { // thumka, filling as it comes back
+    const ready = cd <= 0, y = by + (ready ? 0 : 3);
+    if (slim()) { panel(x, by - 21, w, 40); ctx.save(); ctx.beginPath(); ctx.roundRect(x, by - 21, w, 40, 14); ctx.clip(); ctx.fillStyle = ready ? '#ffc44d' : 'rgba(255,255,255,.6)'; ctx.fillRect(x, by + 16, w * (1 - cd / max), 3); ctx.restore(); ctx.globalAlpha = ready ? 1 : 0.6; text(s, x + w / 2, by - 2, 23, INK); ctx.globalAlpha = 1; return; }
+    ctx.beginPath(); ctx.roundRect(x, by - 16, w, 40, 11); ctx.fillStyle = INK; ctx.fill();
     ctx.beginPath(); ctx.roundRect(x, y - 21, w, 40, 11); ctx.fillStyle = '#dccfb6'; ctx.fill();
     ctx.save(); ctx.clip(); ctx.fillStyle = ready ? '#ffc44d' : '#ffdf9c'; ctx.fillRect(x, y - 21, w * (1 - cd / max), 40); ctx.restore();
     ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.roundRect(x, y - 21, w, 40, 11); ctx.stroke(); text(s, x + w / 2, y - 1, 24, INK);
   };
   chip(14, 180, usedTouch ? 'Tap: thumka' : 'Space: thumka', k.thumkaCd, 30 * tune.thumka_cooldown);
-  chip(202, usedTouch ? 132 : 90, usedTouch ? 'Swipe: flip' : 'Q: flip', k.flipCd, 30 * tune.flip_cooldown);
   const f = R.kites[1], { x: X, y: Y } = spot(f.x, f.y); // the rival off screen: an arrow at the edge
   if (f.attached && (X < 0 || X > W || Y < 0 || Y > H)) {
     const x = SIM.clamp(X, 40, W - 130), y = SIM.clamp(Y, 110, H - 130);
@@ -425,7 +460,7 @@ function drawGauges(R) { // what moves every frame
   }
 }
 function drawIcon(i) { // pause, go on, sound
-  ctx.save(); ctx.translate(i.x, i.y); ctx.scale(0.86, 0.86); panel(-27, -27, 54, 54); ctx.fillStyle = INK; ctx.strokeStyle = INK; ctx.lineWidth = 4; const x = 0, y = 0;
+  ctx.save(); ctx.translate(i.x, i.y); ctx.scale(0.86, 0.86); panel(-27, -27, 54, 54); ctx.fillStyle = ctx.strokeStyle = slim() ? '#ffffff' : INK; ctx.lineWidth = 4; const x = 0, y = 0;
   if (i.code === 'KeyP') {
     if (scene === 'pause') { ctx.beginPath(); ctx.moveTo(x - 8, y - 13); ctx.lineTo(x + 14, y); ctx.lineTo(x - 8, y + 13); ctx.closePath(); ctx.fill(); }
     else { ctx.fillRect(x - 11, y - 13, 8, 26); ctx.fillRect(x + 3, y - 13, 8, 26); }
@@ -434,40 +469,38 @@ function drawIcon(i) { // pause, go on, sound
   ctx.beginPath(); ctx.moveTo(x - 15, y - 6); ctx.lineTo(x - 7, y - 6); ctx.lineTo(x + 2, y - 14); ctx.lineTo(x + 2, y + 14); ctx.lineTo(x - 7, y + 6); ctx.lineTo(x - 15, y + 6); ctx.closePath(); ctx.fill();
   ctx.beginPath(); if (muted) { ctx.moveTo(x + 7, y - 7); ctx.lineTo(x + 17, y + 7); ctx.moveTo(x + 17, y - 7); ctx.lineTo(x + 7, y + 7); } else ctx.arc(x + 4, y, 11, -0.9, 0.9); ctx.stroke(); ctx.restore();
 }
-function drawRail() {
-  const b = leverBox(), Y = v => b.bot - v * b.len, x = b.x;
-  ctx.lineJoin = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.fillStyle = '#a9662c'; // a wooden rail for the charkhi to ride
-  ctx.beginPath(); ctx.roundRect(x - 15, b.top - 12, 30, b.len + 24, 11); ctx.fill(); ctx.stroke();
-  ctx.save(); ctx.beginPath(); ctx.roundRect(x - 8, b.top - 4, 16, b.len + 8, 6); ctx.clip();
-  for (const [a, z, c] of [[-0.05, 0.25, '#8fd0e6'], [0.25, 0.45, '#fff0c4'], [0.45, 1.05, '#ffb52e']]) { ctx.fillStyle = c; ctx.fillRect(x - 8, Y(z), 16, (z - a) * b.len); }
-  ctx.fillStyle = INK; ctx.fillRect(x - 8, Y(0.25) - 1.5, 16, 3); ctx.fillRect(x - 8, Y(0.45) - 1.5, 16, 3); ctx.restore();
-  ctx.strokeStyle = INK; ctx.beginPath(); ctx.roundRect(x - 8, b.top - 4, 16, b.len + 8, 6); ctx.stroke();
-}
-function drawLever(k) {
-  const b = leverBox(), Y = v => b.bot - v * b.len, x = b.x;
-  drawSpool(x, Y(L), 21, state.slide[0] * 0.25);
-  label((L < 0.25 ? 'Dheel' : L <= 0.45 ? 'Hold' : 'Khench') + (k.heat >= 1 ? '!' : ''), x - 48, Y(L), 28 + k.heat * 10, k.heat >= 1 ? '#c2410c' : INK, 'right'); // the word rides with the charkhi
-  label(`${k.line.toFixed(0)} of 150 m`, W - 14, H - 24, 24, INK, 'right');
+function drawReel(k) { // the charkhi turns in the corner: what the line is doing, and how much is out
+  const y = H - 62, doing = k.zone === 'dheel' ? 'Dheel' : k.zone === 'khench' ? 'Khench' : 'Hold', hot = k.heat >= 1;
+  drawSpool(W - 42, y, 22, state.slide[0] * 0.25); label(doing + (hot ? '!' : ''), W - 78, y, 27 + k.heat * 8, hot ? '#c2410c' : INK, 'right');
+  label(`${k.line.toFixed(0)} of 150 m`, W - 14, H - 22, 22, INK, 'right');
 }
 function drawStrain(k, x, y, r) { // round your kite, where you are already looking; it shows only when it matters
   if (k.strain < 15) return;
   const hot = k.strain >= 80, a0 = Math.PI * 0.75, sweep = Math.PI * 1.5, end = a0 + sweep * k.strain / 100; ctx.lineCap = 'round';
   ctx.globalAlpha = SIM.clamp((k.strain - 15) / 20, 0, 1);
-  ctx.strokeStyle = INK; ctx.lineWidth = 13; ctx.beginPath(); ctx.arc(x, y, r, a0, a0 + sweep); ctx.stroke();
-  ctx.strokeStyle = CREAM; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(x, y, r, a0, a0 + sweep); ctx.stroke();
-  ctx.strokeStyle = hot ? (Math.floor(state.clock * 10) % 2 ? RED : '#ff7a63') : '#e0622e'; ctx.beginPath(); ctx.arc(x, y, r, a0, end); ctx.stroke();
-  const m = a0 + sweep * 0.8; ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.lineCap = 'butt'; ctx.beginPath(); ctx.moveTo(x + Math.cos(m) * (r - 7), y + Math.sin(m) * (r - 7)); ctx.lineTo(x + Math.cos(m) * (r + 7), y + Math.sin(m) * (r + 7)); ctx.stroke();
+  const S = slim(); ctx.strokeStyle = S ? 'rgba(10,15,26,.35)' : INK; ctx.lineWidth = S ? 7 : 13; ctx.beginPath(); ctx.arc(x, y, r, a0, a0 + sweep); ctx.stroke();
+  ctx.strokeStyle = S ? 'rgba(255,255,255,.35)' : CREAM; ctx.lineWidth = S ? 3 : 8; ctx.beginPath(); ctx.arc(x, y, r, a0, a0 + sweep); ctx.stroke();
+  ctx.strokeStyle = hot ? (Math.floor(state.clock * 10) % 2 ? RED : '#ff7a63') : S ? '#ffb02e' : '#e0622e'; ctx.beginPath(); ctx.arc(x, y, r, a0, end); ctx.stroke();
+  const m = a0 + sweep * 0.8; ctx.strokeStyle = S ? '#ffffff' : INK; ctx.lineWidth = S ? 2 : 3; ctx.lineCap = 'butt'; ctx.beginPath(); ctx.moveTo(x + Math.cos(m) * (r - 7), y + Math.sin(m) * (r - 7)); ctx.lineTo(x + Math.cos(m) * (r + 7), y + Math.sin(m) * (r + 7)); ctx.stroke();
   if (hot) label('Ease off!', x, y + r + 8, 26, RED); ctx.globalAlpha = 1;
 }
 // Teaching: one line at a time, each gone once it is done.
-const LESSONS = [
-  { s: () => usedTouch ? 'Lift your thumb off the lever: the line goes slack and the nose spins' : 'Let go of W: the line goes slack and the nose spins', done: () => state.learn.spun > 300 },
-  { s: () => usedTouch ? 'Push the lever up when the arrow points where you want to go' : 'Hold W when the arrow points where you want to go', done: () => state.learn.surged > 1 },
-  { s: () => usedTouch ? 'Tap the left side for a thumka: a quick jerk along the nose' : 'Press Space for a thumka: a quick jerk along the nose', done: () => state.learn.thumka },
+const LESSONS = [ // way: where the hand goes, shown by moving arrows
+  { way: [0, 1], s: () => usedTouch ? 'Put a finger on the sky and pull down, again and again: khench' : 'Hold the mouse button and pull down, again and again (or W): khench', done: () => state.learn.surged > 1.2 },
+  { way: [1, 0], s: () => usedTouch ? 'Slide your hand left or right: the nose follows it' : 'Move the hand left or right (or A and D): the nose follows it', done: () => state.learn.turned > 160 },
+  { way: [0, -1], s: () => usedTouch ? 'Push your hand up, dheel: a little feeds line, all the way sets it loose' : 'Push the hand up (or S), dheel: the kite goes loose and twirls away', done: () => state.learn.gave > 0.8 },
+  { s: () => usedTouch ? 'Tap for a thumka: a quick jerk along the nose' : 'Click or press Space for a thumka: a quick jerk', done: () => state.learn.thumka },
   { s: () => 'Fly your string across the rival\'s string', done: () => state.learn.pench > 0 },
-  { s: () => 'The faster string cuts! Pull hard (khench) or let it run (dheel)', done: () => state.learn.pench > 4 },
-  { s: () => 'One long stroke heats your string: hot string cuts deeper', done: () => state.learn.hot > 1.5 },
+  { s: () => 'The faster string cuts! Pull fast, or let it run', done: () => state.learn.pench > 4 },
+  { s: () => 'Keep your strokes coming: a hot string cuts deeper', done: () => state.learn.hot > 1.5 },
 ];
+function showWay([dx, dy]) { // three arrows that run the way your hand should go
+  const t = state.clock * 1.5 % 1, x = W * 0.74, y = H * 0.6; ctx.save(); ctx.translate(x, y); ctx.lineCap = ctx.lineJoin = 'round';
+  for (const side of dx ? [-1, 1] : [1]) for (let i = 0; i < 3; i++) {
+    const f = (i + t) / 3, a = Math.sin(Math.PI * f), d = (dx ? 34 : -66) + f * 132; ctx.save(); ctx.rotate(Math.atan2(dy, dx * side)); ctx.translate(d, 0); ctx.globalAlpha = a;
+    for (const [c, w] of [['rgba(10,15,26,.45)', 13], ['#ffffff', 7]]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(-12, -20); ctx.lineTo(8, 0); ctx.lineTo(-12, 20); ctx.stroke(); } ctx.restore();
+  } ctx.restore();
+}
 function wrapText(s, w) {
   const out = [''];
   for (const word of s.split(' ')) { const t = (out[out.length - 1] + ' ' + word).trim(); if (ctx.measureText(t).width > w && out[out.length - 1]) out.push(word); else out[out.length - 1] = t; }
@@ -477,10 +510,11 @@ function hint() {
   const R = state.R, k = R.kites[0]; if (R.outcome) return;
   let s = '', hot = false;
   if (k.strain >= 80) { s = 'Your string is about to snap: ease off!'; hot = true; }
-  else if (state.lesson < LESSONS.length) s = LESSONS[state.lesson].s();
-  else if (R.pench.crossings.length) s = R.pench.loser === 0 ? (k.heat < 0.6 ? 'Losing the saw: keep one long stroke going' : 'Losing the saw: switch your stroke') : R.pench.loser === 1 ? (R.pench.upar ? 'Winning, with a bonus from above' : 'You are winning the saw') : 'Evenly matched';
+  else if (R.pench.crossings.length && state.lesson < 5) s = LESSONS[5].s(); // a fight cannot wait for its lesson
+  else if (state.lesson < LESSONS.length) { const T = LESSONS[state.lesson]; s = T.s(); if (T.way && !grips.size) showWay(T.way); }
+  else if (R.pench.crossings.length) s = R.pench.loser === 0 ? (k.heat < 0.6 ? 'Losing the saw: faster strokes!' : 'Losing the saw: change stroke, push up for dheel') : R.pench.loser === 1 ? (R.pench.upar ? 'Winning, with a bonus from above' : 'You are winning the saw') : 'Evenly matched';
   if (!s) return;
-  const wide = W > H, left = wide ? 320 : 14, room = wide ? W - left - 170 : W - 150; ctx.font = `bold 24px ${FONT}`;
+  const wide = W > H, left = wide ? 210 : 14, room = wide ? W - left - 210 : W - 150; ctx.font = `bold 24px ${FONT}`;
   const lines = wrapText(s, room - 32), w = Math.max(...lines.map(l => ctx.measureText(l).width)) + 32, h = 14 + lines.length * 28, y = wide ? H - 13 - h : H - 66 - h, x = wide ? left + (room - w) / 2 : left;
   panel(x, y, w, h); lines.forEach((l, i) => text(l, x + w / 2, y + 21 + i * 28, 24, hot ? RED : INK));
 }
@@ -500,7 +534,7 @@ function keep() { try { localStorage.setItem(SAVE, JSON.stringify(state.save)); 
 function startRound(round) {
   seed = Number(params.get('seed')) || CONFIG.seed;
   state.R = SIM.newRound(round, seed + state.match * 101 + state.draws * 13);
-  state.half = 0; state.cutT = 0; state.thumka = state.flip = false; L = 0.35; sparks = []; popups = []; scraps = []; shake = 0; kick = { x: 0, y: 0 }; state.fight = state.cheer = 0; state.rate = 1; state.sayT = 0; state.hurt = state.hotWas = false; setMood(moodOf(round)); resetLook();
+  state.half = 0; state.cutT = 0; state.thumka = false; letGo(); sparks = []; popups = []; scraps = []; shake = 0; kick = { x: 0, y: 0 }; state.fight = state.cheer = 0; state.rate = 1; state.sayT = 0; state.hurt = state.hotWas = false; setMood(moodOf(round)); resetLook();
   cam.s = cam.ps = W > H ? 11 : 7; cam.x = cam.px = 88; cam.y = cam.py = (H / 2 - ground0()) / cam.s;
   streaks = []; for (let i = 0; i < 70; i++) streaks.push({ x: fx() * SIM.SKY_W, y: 4 + fx() * SIM.SKY_H });
 }
@@ -508,7 +542,7 @@ function reset() {
   const match = state ? state.match + 1 : 0, lesson = state ? state.lesson : 0;
   state = {
     t: 0, clock: 0, score: 0, gained: '', match, draws: 0, wins: [0, 0], lesson, last: '', endT: 0,
-    learn: { spun: 0, surged: 0, thumka: false, pench: 0, hot: 0 }, thumka: false, flip: false, half: 0, cutT: 0, slide: [0, 0], R: null, rate: 1, fight: 0, cheer: 0, caught: 0, save: load(),
+    learn: { turned: 0, gave: 0, surged: 0, thumka: false, pench: 0, hot: 0 }, thumka: false, half: 0, cutT: 0, slide: [0, 0], R: null, rate: 1, fight: 0, cheer: 0, caught: 0, save: load(),
   };
   startRound(1);
 }
@@ -569,7 +603,6 @@ function playEvents(R) {
     if (e.type === 'thumka') { cloth[e.id].twang = 1; cloth[e.id].vr += 9; if (mine) { SOUND.thumka(); state.learn.thumka = true; kick.x -= Math.cos(K.hd * SIM.RAD) * 7; kick.y += Math.sin(K.hd * SIM.RAD) * 7; } }
     if (e.type === 'tug') { cloth[e.id].vb += 7 * e.power; cloth[e.id].vp -= 5 * e.power; cloth[e.id].twang = Math.max(cloth[e.id].twang, 0.5 * e.power); if (mine) { kick.y -= 5 * e.power; SOUND.tug(e.power); } } // the line runs out of slack and catches the kite
     if (V3.on) V3.event(e);
-    if (e.type === 'flip') { cloth[e.id].vr -= 14; if (mine) SOUND.flip(); }
     if (e.type === 'loot') SOUND.loot();
     if (e.type === 'caught') {
       SOUND.caught(mine); tear(e.x, e.y, 22, ['#ffd23c', CREAM, SKIN[e.id].main]); popups.push({ s: mine ? 'Lootna! Fresh manjha' : `${rival().name} caught it`, x: e.x, y: e.y, life: 1.6 });
@@ -598,7 +631,7 @@ function again(dt) { // a short wait, so a last thumka never skips the end scree
   if (state.endT > 0.6 && (start() || pressed('KeyR'))) { reset(); scene = 'play'; }
 }
 function endScreen(title, sub, won) {
-  drawWorld(); ctx.fillStyle = mood === 'night' ? 'rgba(20,20,60,.12)' : V3.on ? 'rgba(255,243,214,.12)' : 'rgba(255,243,214,.3)'; ctx.fillRect(0, 0, W, H); if (!V3.on) drawScraps();
+  drawWorld(); ctx.fillStyle = mood === 'night' ? 'rgba(20,20,60,.12)' : V3.on ? 'rgba(10,16,32,.16)' : 'rgba(255,243,214,.3)'; ctx.fillRect(0, 0, W, H); if (!V3.on) drawScraps();
   const t = state.clock, wide = W > H, dx = wide ? 290 : 220, y = H * 0.56, up = won ? YOU : RIVAL, lost = won ? RIVAL : YOU;
   display(title, W / 2, H * 0.2, wide ? 124 : 84, won ? YOU.second : RIVAL.string, won ? YOU.main : RIVAL.second); label(sub, W / 2, H * 0.2 + (wide ? 98 : 78), 32, INK);
   if (!V3.on) drawKite(W / 2 + (won ? -dx : dx), y + Math.sin(t * 2) * 10, 90 + Math.sin(t) * 10, up, wide ? 112 : 88); // the winner flies, the other one tumbles
@@ -611,7 +644,7 @@ function endScreen(title, sub, won) {
 function keyRow(x, y, keys, what) {
   ctx.font = `bold 24px ${FONT}`; let X = x;
   for (const k of keys) {
-    const w = Math.max(38, ctx.measureText(k).width + 22); ctx.fillStyle = INK; ctx.beginPath(); ctx.roundRect(X, y - 13, w, 31, 7); ctx.fill();
+    const w = Math.max(38, ctx.measureText(k).width + 22); if (slim()) { ctx.fillStyle = 'rgba(255,255,255,.16)'; ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.roundRect(X, y - 16, w, 32, 8); ctx.fill(); ctx.stroke(); text(k, X + w / 2, y, 21, INK); X += w + 8; continue; } ctx.fillStyle = INK; ctx.beginPath(); ctx.roundRect(X, y - 13, w, 31, 7); ctx.fill();
     ctx.fillStyle = '#ffffff'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.roundRect(X, y - 17, w, 31, 7); ctx.fill(); ctx.stroke(); text(k, X + w / 2, y - 1, 22, INK); X += w + 8;
   }
   text(what, x + 108, y, 25, INK, 'left');
@@ -638,8 +671,8 @@ const scenes = {
       });
       display(TITLE, W / 2, H * (wide ? 0.145 : 0.12), wide ? 136 : 104, YOU.second, YOU.main); label('Cross strings. The faster string cuts.', W / 2, H * (wide ? 0.145 : 0.12) + (wide ? 93 : 80), 31, INK);
       const touch = usedTouch || matchMedia('(pointer: coarse)').matches;
-      const rows = touch ? [[[], 'Right thumb up: pull hard (khench)'], [[], 'Middle of the lever: hold'], [[], 'Let go: slack, and the nose spins (dheel)'], [[], 'Left thumb: tap for thumka, swipe to flip']]
-        : [[['W'], 'Pull hard (khench)'], [['S'], 'Hold the line'], [[], 'Let go: slack (dheel), and the nose spins'], [['Space'], 'Thumka, a quick jerk along the nose'], [['Q'], 'Flip which way it spins'], [['P', 'M'], 'Pause, mute']];
+      const rows = touch ? [[[], 'Pull down, hand over hand: khench. Faster flies faster'], [[], 'Push up, or flick up: it twirls away, dheel'], [[], 'Slide left or right: turn the nose'], [[], 'Tap: thumka, a quick jerk']]
+        : [[['Drag'], 'Down pulls, up lets go, sideways turns'], [['W'], 'Pull, hand over hand (khench)'], [['S'], 'Let the line run (dheel)'], [['A', 'D'], 'Turn the nose'], [['Space'], 'Thumka, a quick jerk'], ...(V3.on ? [[['Right'], 'Hold the right button: look around']] : []), [['P', 'M'], 'Pause, mute']];
       const pw = Math.min(W - 40, 610), y = H * (wide ? 0.325 : 0.475), gap = touch ? 44 : 43; panel(W / 2 - pw / 2, y, pw, rows.length * gap + 22);
       rows.forEach(([k, what], i) => { const Y = y + 33 + i * gap; if (k.length) keyRow(W / 2 - pw / 2 + 24, Y, k, what); else text(what, touch ? W / 2 : W / 2 - pw / 2 + 24 + 108, Y, 25, INK, touch ? 'center' : 'left'); });
       label(`${touch ? 'Tap to start' : 'Enter to start'}. First to ${tune.wins_needed} cuts wins`, W / 2, y + rows.length * gap + 56, 34, INK);
@@ -649,14 +682,14 @@ const scenes = {
     update(dt) {
       if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; letGo(); return; }
       const R = state.R, k = R.kites[0]; state.t += dt; state.clock += dt;
-      leverUpdate(dt); if (pressed('Space')) state.thumka = true; if (pressed('KeyQ')) state.flip = true;
+      handsUpdate(dt); if (pressed('Space')) state.thumka = true;
       state.rate = !R.outcome || CALM ? 1 : state.cutT < 0.13 ? 0 : state.cutT < 1.2 ? 0.3 : 1; // the cut: a held breath, then slow motion
       if ((state.half += state.rate) >= 2) { // the rules run 30 times a second; the picture blends between
         state.half -= 2; const pulled = k.pull > 0;
-        SIM.tick(R, { lever: Math.floor(L * 100 + 0.5), thumka: state.thumka, flip: state.flip });
-        state.thumka = state.flip = false; playEvents(R); if (!pulled && k.pull > 0) { cloth[0].twang = Math.max(cloth[0].twang, 0.6); if (V3.on) V3.event({ type: 'pull', id: 0 }); }
+        SIM.tick(R, { reel: Math.round(MINE.reel * 10) / 10, steer: Math.round(MINE.steer * 50) / 50, thumka: state.thumka });
+        state.thumka = false; playEvents(R); if (!pulled && k.pull > 0) { cloth[0].twang = Math.max(cloth[0].twang, 0.6); if (V3.on) V3.event({ type: 'pull', id: 0 }); }
         if (k.heat >= 1 && R.pench.on) { state.learn.hot += SIM.DT; if (!state.hotWas) SOUND.hot(); } state.hotWas = k.heat >= 1 && R.pench.on;
-        if (k.attached) { state.learn.spun += Math.abs(k.hd - k.phd); if (k.pull > 0.4) state.learn.surged += SIM.DT; }
+        if (k.attached) { state.learn.turned += Math.abs(MINE.steer) > 0.3 && !k.spin ? Math.abs(k.hd - k.phd) : 0; if (k.zone === 'dheel') state.learn.gave += SIM.DT; if (k.pull > 0.25) state.learn.surged += SIM.DT; }
         if (R.pench.on) state.learn.pench += SIM.DT;
         while (state.lesson < LESSONS.length && LESSONS[state.lesson].done()) state.lesson++;
       }
@@ -670,7 +703,7 @@ const scenes = {
     },
     draw() {
       drawWorld(); drawHUD(); hint(); const O = state.R.outcome, T = state.R.tick * SIM.DT;
-      if (!O && T < 3) { const a = Math.min(1, T * 3, (3 - T) * 2), v = rival(); ctx.save(); ctx.globalAlpha = a; ctx.translate(W / 2 + (1 - Math.min(1, T * 3)) * -120, H * 0.25); display(`vs ${v.name}`, 0, 0, W > H ? 92 : 80, RIVAL.string, YOU.main); label(`${v.name} ${v.way}`, 0, 72, 30, INK); ctx.restore(); }
+      if (!O && T < 3) { const a = Math.min(1, T * 3, (3 - T) * 2), v = rival(); ctx.save(); ctx.globalAlpha = a; ctx.translate(W / 2 + (1 - Math.min(1, T * 3)) * -120, H * 0.45); display(`vs ${v.name}`, 0, 0, 64, RIVAL.string, YOU.main); label(`${v.name} ${v.way}`, 0, 52, 26, INK); ctx.restore(); }
       if (!O) return;
       const pop = 0.6 + 0.4 * Math.min(1, state.cutT * 5), won = O.winner === 0;
       ctx.save(); ctx.translate(W / 2, H * 0.24); ctx.rotate(-0.05); ctx.scale(pop, pop);
