@@ -6,18 +6,26 @@
 // Defaults are the approved numbers in design/gdd/ unless the comment says otherwise.
 window.CONFIG = {
   seed: 1, // every gameplay random call reads a stream seeded from this (or ?seed= in the address)
-  // Lever flight (kite-flight.md)
-  spin_rate: { value: 200, min: 90, max: 360, step: 10 },        // deg/s on a fully slack line
-  surge_speed: { value: 15, min: 6, max: 20, step: 0.5 },        // m/s at full pull, taut (the docs say 12: 15 darts)
+  // The hand (NOT in the docs: replaces the lever after "we should have to move hands for dheel and all")
+  pull_gain: { value: 5.5, min: 2, max: 16, step: 0.5 },           // m of line for a pull the full height of the screen
+  pull_rest: { value: 0.16, min: 0.04, max: 0.6, step: 0.02 },   // s a stroke rings on, so hand over hand runs together
+  push_out: { value: 0.07, min: 0.02, max: 0.3, step: 0.01 },    // share of the screen height you push up before line runs
+  flick_run: { value: 1.3, min: 0, max: 4, step: 0.1 },          // s the charkhi runs free after a flick up
+  steer_reach: { value: 0.3, min: 0.1, max: 0.8, step: 0.02 },   // share of the screen height sideways for a full turn
+  steer_back: { value: 0.7, min: 0, max: 3, step: 0.1 },         // s after letting go before the nose comes up again
+  reach_time: { value: 0.5, min: 0.1, max: 1.5, step: 0.05 },    // s between strokes that keeps the string hot
+  // Flight
+  steer_range: { value: 125, min: 60, max: 175, step: 5 },       // degrees the nose leans at a full turn
+  turn_snap: { value: 70, min: 10, max: 200, step: 5 },          // how hard the nose turns to the hand
+  turn_damp: { value: 13, min: 2, max: 30, step: 1 },            // how soon it settles
+  slack_rock: { value: 26, min: 0, max: 90, step: 2 },           // degrees a loose kite rocks
+  hold_glide: { value: 4, min: 0, max: 10, step: 0.5 },          // m/s a taut kite goes along its nose with no pull
+  surge_speed: { value: 18, min: 6, max: 20, step: 0.5 },        // m/s at full pull, taut (the docs say 12: 15 darts)
   pull_grip: { value: 0.85, min: 0, max: 1, step: 0.05 },        // NOT in the docs: how far a pull acts on a slack line; 0 = kite-flight.md as written (the kite cannot climb)
   // Weight (NOT in the docs: added after the 3D view, "improve the dynamics of kite, thread")
-  nose_start: { value: 0.14, min: 0.02, max: 0.6, step: 0.02 },  // s for the nose to wind up into a spin
-  nose_stop: { value: 0.07, min: 0.01, max: 0.4, step: 0.01 },   // s for a pull to stop it; it swings on by about spin_rate x this
   surge_time: { value: 0.16, min: 0.05, max: 0.6, step: 0.01 },  // s for a pull to build speed
   glide_time: { value: 0.6,  min: 0.05, max: 1.5, step: 0.02 },  // s the kite glides on along its nose after a pull
   side_time: { value: 0.2, min: 0.05, max: 0.8, step: 0.01 },    // s for sideways speed to die: longer carves wider turns
-  twirl_loop: { value: 2.4, min: 0, max: 6, step: 0.2 },         // m/s a twirling kite follows its own nose: the size of the loop it draws
-  twirl_time: { value: 0.3, min: 0.05, max: 1, step: 0.05 },     // s for the air to act on a twirling kite, the same on every side
   buffet: { value: 1.2, min: 0, max: 5, step: 0.1 },             // m/s of rocking in rough air, at base wind, fully loose
   thumka_snap: { value: 6, min: 0, max: 10, step: 0.5 },         // m/s added at once by a thumka
   stretch: { value: 1.6, min: 0, max: 4, step: 0.1 },            // m the line gives before it holds hard
@@ -25,7 +33,7 @@ window.CONFIG = {
   stretch_tug: { value: 2.2, min: 0, max: 8, step: 0.2 },        // m/s of tug back for each m of stretch
   thumka_burst: { value: 6, min: 0, max: 12, step: 0.5 },        // m/s along the nose for 0.3 s
   drift_factor: { value: 0.4, min: 0, max: 0.5, step: 0.02 },    // downwind m/s per m/s of wind
-  lift_factor: { value: 0.6, min: 0, max: 1, step: 0.05 },       // lift per m/s of wind, taut
+  lift_factor: { value: 0.8, min: 0, max: 1, step: 0.05 },       // lift per m/s of wind, taut
   sink_speed: { value: 2, min: 0.5, max: 5, step: 0.25 },        // m/s
   // Staying in the air (NOT in the docs: added after the first play, when kites and thread lay on the roofs)
   wind_carry: { value: 6, min: 0, max: 10, step: 0.5 },          // m/s a loose kite is carried out along its line, at base wind
@@ -38,35 +46,36 @@ window.CONFIG = {
   leaf_rate: { value: 2.6, min: 0.5, max: 6, step: 0.1 },        // how fast a cut kite swings side to side (radians/s)
   leaf_swing: { value: 75, min: 0, max: 180, step: 5 },          // how far it swings
   recoil: { value: 26, min: 0, max: 50, step: 1 },               // m/s the two cut ends whip back at
+  bot_vigour: { value: 0.6, min: 0.3, max: 1, step: 0.05 },      // how fast the rival pulls, as a share of the fastest
+  bot_grow: { value: 0.08, min: 0, max: 0.3, step: 0.01 },       // added to that each round
+  bot_dither: { value: 0.4, min: 0, max: 1, step: 0.05 },       // chance it only holds when strings cross, shared out over the rounds
   bot_rest: { value: 45, min: 10, max: 80, step: 5 },            // the rival starts a new pull only below this strain
-  // Lever (charkhi-lever-input.md)
-  pull_floor: { value: 0.2, min: 0, max: 0.5, step: 0.05 },      // pull at the first step of khench
-  spring_time: { value: 0.15, min: 0.05, max: 0.5, step: 0.01 }, // s, lever falls from full to 0
-  ramp_time: { value: 0.5, min: 0.1, max: 1, step: 0.05 },       // s, W raises the lever 0 to full
+  // Thumka (charkhi-lever-input.md)
   thumka_cooldown: { value: 1, min: 0.3, max: 3, step: 0.1 },    // s
-  flip_cooldown: { value: 2, min: 0.5, max: 5, step: 0.1 },      // s
   // String (string-and-strain.md)
   dheel_rate: { value: 8, min: 4, max: 12, step: 0.5 },          // m/s paid out
-  reel_max: { value: 6, min: 3, max: 10, step: 0.5 },            // m/s reeled in at full pull
+  reel_max: { value: 9, min: 3, max: 10, step: 0.5 },            // m/s, the fastest pull (the docs say 6, before strokes)
   slack_band: { value: 3, min: 0.5, max: 8, step: 0.25 },        // m of slack from taut to loose
   belly_min: { value: 1.5, min: 0.5, max: 6, step: 0.25 },       // NOT in the docs: m of loose line allowed, plus
   belly_share: { value: 0.03, min: 0, max: 0.2, step: 0.01 },    //   this share of the distance to the kite
   gather_rate: { value: 14, min: 0, max: 30, step: 1 },          // m/s of loose line gathered in by hand
   loosen_time: { value: 0.35, min: 0.1, max: 1, step: 0.05 },    // s from letting go to a fully loose line
-  thread_lift: { value: 0.75, min: 0, max: 0.9, step: 0.05 },     // how high the wind holds the thread, as a share of a straight line
   thread_wind: { value: 0.8, min: 0, max: 3, step: 0.1 },        // how hard the wind leans on loose thread
   thread_weight: { value: 5, min: 0, max: 12, step: 0.5 },       // m/s2 pulling loose thread down
-  thread_drag: { value: 3, min: 0, max: 12, step: 0.5 },         // how fast the air stops moving thread (per second)
-  thread_give: { value: 0.12, min: 0, max: 1, step: 0.02 },      // how hard spare line insists on being seen: 1 crumples, 0 vanishes
-  thread_stiff: { value: 0.12, min: 0, max: 0.4, step: 0.02 },   // how round its bends are
+  bow_most: { value: 0.1, min: 0, max: 0.3, step: 0.01 },        // how far loose line may hang, as a share of its length
+  bow_least: { value: 0.015, min: 0, max: 0.1, step: 0.005 },    // how far even a tight line hangs
+  bow_drag: { value: 0.12, min: 0, max: 0.5, step: 0.01 },       // m it trails for each m/s the kite darts sideways
+  bow_snap: { value: 40, min: 5, max: 150, step: 5 },            // how fast the curve follows
+  bow_damp: { value: 9, min: 1, max: 30, step: 1 },              // how soon it stops swinging
   launch_line: { value: 35, min: 10, max: 60, step: 5 },         // m of line at the start of a round (the docs say 20)
-  strain_rate: { value: 20, min: 10, max: 40, step: 1 },         // strain/s at full pull, base wind
+  strain_rate: { value: 13, min: 10, max: 40, step: 1 },         // strain/s at full pull, base wind
+  calm_strain: { value: 70, min: 30, max: 100, step: 5 },        // NOT in the docs: the most strain outside a fight
   hold_recover: { value: 10, min: 0, max: 30, step: 1 },         // strain/s
   dheel_recover: { value: 30, min: 10, max: 60, step: 1 },       // strain/s
   thumka_strain: { value: 8, min: 0, max: 20, step: 1 },
   // Pench (pench-and-cut.md)
-  damage_rate: { value: 4, min: 1, max: 8, step: 0.25 },         // health/s per m/s of slide edge
-  slide_drag: { value: 0.5, min: 0, max: 1, step: 0.05 },        // slide per m/s of taut kite speed
+  damage_rate: { value: 3.5, min: 1, max: 8, step: 0.25 },         // health/s per m/s of slide edge
+  slide_drag: { value: 0.35, min: 0, max: 1, step: 0.05 },        // slide per m/s of taut kite speed
   edge_min: { value: 0.5, min: 0, max: 2, step: 0.1 },           // m/s
   upar_bonus: { value: 1.25, min: 1, max: 1.5, step: 0.05 },
   upar_height: { value: 5, min: 0, max: 20, step: 1 },           // m
@@ -91,15 +100,15 @@ window.CONFIG = {
   gust_gap_max: { value: 15, min: 12, max: 30, step: 0.5 },      // s
   lull_chance: { value: 0.2, min: 0, max: 0.5, step: 0.05 },
   // The rival (no design doc yet: guessed)
-  bot_hunt_at: { value: 8, min: 0, max: 40, step: 1 },          // s before it hunts, round 1
+  bot_hunt_at: { value: 5, min: 0, max: 40, step: 1 },          // s before it hunts, round 1
   bot_delay: { value: 0.3, min: 0.1, max: 1, step: 0.05 },       // s of reaction, round 1
   bot_aim_error: { value: 16, min: 0, max: 60, step: 2 },        // degrees, round 1
   bot_overpull: { value: 0.14, min: 0, max: 0.5, step: 0.02 },   // chance a hard pull in a pench goes too far
   bot_sharpen: { value: 0.8, min: 0.4, max: 1, step: 0.05 },     // delay and error x this each round
-  bot_patience: { value: 1, min: 0.2, max: 3, step: 0.1 },       // s it stays with a stroke before changing
+  bot_patience: { value: 2, min: 0.2, max: 3, step: 0.1 },       // s it stays with a stroke before changing
   bot_greed: { value: 40, min: 0, max: 100, step: 5 },           // m from which it goes after a loose kite
   bot_khench_1: { value: 0.2, min: 0, max: 1, step: 0.05 },      // chance it fights by pulling: round 1 lets line run,
-  bot_khench_2: { value: 0.85, min: 0, max: 1, step: 0.05 },     //   round 2 pulls,
+  bot_khench_2: { value: 0.65, min: 0, max: 1, step: 0.05 },     //   round 2 pulls,
   bot_khench_3: { value: 0.5, min: 0, max: 1, step: 0.05 },      //   round 3 mixes both
   // The match (no design doc yet: guessed)
   wins_needed: { value: 2, min: 1, max: 5, step: 1 },
