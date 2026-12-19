@@ -17,6 +17,7 @@
 - After play: "https://play.google.com/store/apps/details?id=br.pipacombate4.maiworm check this we want something like this realistic simulation but with new and other things"; look chosen: "Realistic 3D"
 - After play: "it is not fun ,thread and kite is not good , the hands should not be just there , we should have to move hands for dheel and all , and view should be landscape , for mobile we should be able to move the hands with swipe and all like realistic kite flying"
 - After play: "make the hand movements smooth and the kite and string dynamics and movement of kite like on kheench or pull it should move to the direction of the with depends on the speed of puling and when dheel it should loose and go away , twirl and all realisting dynamics"
+- After play: "it is live now , but we have to make more changes , like the hand movements are very expressive make them better and normal , and doing pench is very easy because kite is always moving in that direction , also the room in sky is very less , and make the bot kite and its move also good , it is very easy compettion"
 
 **Pitch:** Fly a fighter kite with your own two hands on a live string, and out-slide your rival's string until it snaps: Bo-kaata!
 
@@ -33,7 +34,7 @@
 ## Look and references
 - Look: realistic. Photographed skies for noon, sunset and a moonlit night; weathered plaster, brick and concrete on the old-city roofs, with water tanks, aerials and stair rooms; people of natural build; a thin dyed string; smaller kites of sunlit paper (marigold and indigo against teal and magenta). Words are plain white on slim dark glass, lettering in Baloo 2. Strings and kites have the strongest contrast; red means strain. The flat picture on V keeps its paper-cut look. No emoji, no plain circles.
 - Time of day: noon in round 1, sunset in round 2, night with lanterns, lit windows and fireworks in round 3 *(guessed)*
-- Movement: the kite has weight (it winds up, glides, carves, rests low on the wind, climbs on a pull, twirls off when let go, gets tugged when the line goes tight, and gets smaller as it goes), the hands move on springs and pass the string from one to the other, the string runs tight from hand to kite and hangs in one soft curve when loose; two strings that saw press on one point and bend there, tails trail behind, the flyer hauls hand over hand while a child holds the spinning charkhi. The kites bend and ripple like paper, strings glow on a long stroke, and there is wind, birds, other people's kite fights, and a crowd that shouts and cheers. Devices that ask for less motion get less shake
+- Movement: the kite has weight (it winds up, glides, carves, rests low on the wind, climbs on a pull, twirls off when let go, gets tugged when the line goes tight, and gets smaller as it goes), the hands stay close to the chest and move little and unhurried, passing the string from one to the other, the string runs tight from hand to kite and hangs in one soft curve when loose; two strings that saw press on one point and bend there, tails trail behind, a loose kite goes out along its own line and not across to the rival, the flyer hauls hand over hand while a child holds the spinning charkhi. The kites bend and ripple like paper, strings glow on a long stroke, and there is wind, birds, other people's kite fights, and a crowd that shouts and cheers. Devices that ask for less motion get less shake
 - Sound: a live dhol beat and plucked tune that build with the fight, crowd, wind, charkhi and sawing strings *(guessed)*
 - References: real Makar Sankranti kite fighting; no other game *(guessed)*
 - View: 3D, through your own eyes: you stand on your terrace with the string in your own two hands, and they go where your fingers go. A child beside you holds the charkhi, your family is around you, the city below. Camera: turns and zooms to keep both kites in view, and closes in for a fight and the cut; hold the right mouse button to look around. The earlier flat side view is still there: V switches to it, and a computer that cannot draw 3D gets it by itself. Strain is a ring round your kite *(guessed)*
@@ -42,7 +43,7 @@
 Your kite is already up. Prompts teach one thing at a time: pull down; slide sideways and the nose follows; push up to give line; tap for thumka. The rival drifts in, the strings cross, sparks fly off the losing string, and health bars show who is winning. *(guessed)*
 
 ## Challenge
-Three rivals, each with a habit: Chintu lets line run, Bunty pulls, Ustad mixes both. The rival starts hunting your string about 8 s in. It reacts with a human delay and can snap its own string. Lose your string and you lose the round; the bot gets sharper each round. *(guessed)*
+Three rivals, each with a habit: Chintu lets line run, Bunty pulls, Ustad mixes both. The rival patrols its own half of a wide sky, feints, strikes past your string from about 5 s in, slips away when you come for its string or when it is losing, and changes stroke when out-sawn. You have to fly across to reach it: letting go alone no longer wins. It reacts with a human delay and can snap its own string. Lose your string and you lose the round; the bot gets sharper each round. *(guessed)*
 
 ## Core loop
 - Pull, lean and give line to place your kite.
@@ -65,6 +66,7 @@ Three rivals, each with a habit: Chintu lets line run, Bunty pulls, Ustad mixes 
 - [x] Living sky and music: three times of day, cloth kites, crowd, slow motion on the cut, dhol beat that follows the fight
 - [x] 3D terrace view: your roof, flyers, crowd and city as 3D models, kites of bending paper, real clouds
 - [x] Realistic first-person view: your own hands on the string, photographed skies and surfaces, look around
+- [x] A wide sky: terraces further apart, 220 m of line, room to climb and turn
 - [x] Always landscape, also on a phone held upright
 - [x] Weight: momentum, line that stretches and tugs, rough air, a cut kite that swings down like a leaf, cut string that whips back
 - [x] Loose kites to catch: fresh manjha, a sharper string for 8 seconds
