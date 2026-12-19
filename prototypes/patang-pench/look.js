@@ -241,6 +241,7 @@ function drawShouts() {
   for (const b of shouts) {
     const k = b.who, q = k && spot(k.x, k.y), X = SIM.clamp(k ? q.x + 62 : b.x, 90, W - 220), Y = SIM.clamp(k ? q.y - 74 : b.y, state.R.outcome ? H * 0.46 : 110, H - 130), a = Math.min(1, b.t * 8, (1.9 - b.t) * 4), p = Math.min(1, 0.6 + b.t * 4); if (a <= 0) continue;
     ctx.save(); ctx.globalAlpha = a; ctx.translate(X, Y - b.t * 6); ctx.scale(p, p); ctx.font = `bold 24px ${FONT}`; const w = ctx.measureText(b.s).width + 30;
+    if (slim()) { panel(-w / 2, -20, w, 40); ctx.fillStyle = k ? (k.id ? '#3cc9bf' : YOU.main) : '#ffffff'; ctx.fillRect(-12, 18, 24, 3); text(b.s, 0, -1, 24, INK); ctx.restore(); continue; }
     ctx.fillStyle = k ? (SKIN[k.id].main) : CREAM; ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.roundRect(-w / 2, -20, w, 38, 15); ctx.moveTo(-w / 2 + 22, 16); ctx.lineTo(-w / 2 + 10, 34); ctx.lineTo(-w / 2 + 42, 17); ctx.fill(); ctx.stroke(); ctx.fillRect(-w / 2 + 22, 10, 19, 8);
     text(b.s, 0, -1, 24, k && k.id ? '#ffffff' : INK); ctx.restore();
   }

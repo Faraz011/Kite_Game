@@ -8,7 +8,7 @@ frontend:
         - mkdir -p site/assets site/vendor
         - cd prototypes/patang-pench
         - cp index.html config.js sim.js sound.js look.js view3d.js ../../site/
-        - cp -r assets/art.js assets/meshes.js assets/font ../../site/assets/
+        - cp -r assets/art.js assets/meshes.js assets/real.js assets/font ../../site/assets/
         - cp vendor/three.js ../../site/vendor/
         - cd ../..
   artifacts:

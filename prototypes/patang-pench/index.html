@@ -23,6 +23,7 @@
 <script src="look.js"></script>
 <script src="vendor/three.js"></script>
 <script src="assets/meshes.js"></script>
+<script src="assets/real.js"></script>
 <script>
 'use strict';
 // The one-shot's starter: only what the checks read. Keep the fixed step, the clock hook,
@@ -68,7 +69,10 @@ function fit() { // fills the window at any size and pixel ratio
 }
 addEventListener('resize', () => { fit(); drawFrame(); }); fit(); // redrawn at once, so turning a phone never flashes
 function clear(c) { ctx.fillStyle = c; ctx.fillRect(0, 0, W, H); }
+// In the realistic 3D view the words are plain white on dark glass; the flat picture keeps its paper look.
+const slim = () => !!(window.V3 && V3.on), GLASS = 'rgba(12,17,28,.5)', LIGHT = { '#2a1c33': '#ffffff', '#d4101c': '#ff8474', '#c2410c': '#ffb65c' };
 function text(s, x, y, size, c, align = 'center') {
+  if (slim()) c = LIGHT[c] || c;
   ctx.fillStyle = c; ctx.font = `bold ${size}px ${FONT}`; ctx.textAlign = align;
   ctx.textBaseline = 'middle'; ctx.fillText(s, x, y + size * 0.06); // Baloo 2 sits a little high
 }
@@ -85,12 +89,12 @@ addEventListener('keyup', e => down.delete(e.code));
 addEventListener('blur', () => { down.clear(); letGo(); });
 
 // ---- The charkhi lever: touches, mouse and keys become one value L, 0 to 1 -------------------
-// Right side: an absolute track; the first finger keeps it. Elsewhere: tap = thumka, swipe = flip.
+// Right side: an absolute track; the first finger keeps it. Elsewhere: tap = thumka, swipe = flip, slow drag = look around.
 let L = 0.35, leverPid = null, leverY = 0, usedTouch = false, notched = false;
 const gestures = new Map(); // pointer id -> where and when it went down
 const leverBox = () => { const len = Math.min(H * 0.46, 400), bot = H - (W > H ? 74 : 170), top = bot - len; return { x: W - 46, top, bot, len: bot - top }; };
 const ICONS = () => [{ code: 'KeyP', x: W - 40, y: 142 }, { code: 'KeyM', x: W - 98, y: 142 }];
-function letGo() { leverPid = null; gestures.clear(); }
+function letGo() { leverPid = null; gestures.clear(); if (window.V3 && V3.turn) V3.turn.held = false; }
 function at(e) { // window pixels to logical pixels
   const r = canvas.getBoundingClientRect();
   return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height };
@@ -98,6 +102,7 @@ function at(e) { // window pixels to logical pixels
 addEventListener('pointerdown', e => {
   startAudio();
   usedTouch = e.pointerType === 'touch';
+  if (e.button === 2 && V3.on && scene === 'play') { gestures.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.timeStamp, done: false, look: true, lx: e.clientX, ly: e.clientY }); V3.turn.held = true; return; } // the right mouse button only looks
   if (e.button > 0) return;
   const p = at(e), b = leverBox();
   if (scene === 'play' || scene === 'pause') for (const i of ICONS()) if (Math.hypot(p.x - i.x, p.y - i.y) < 30) { hit.add(i.code); return; }
@@ -110,11 +115,13 @@ addEventListener('pointermove', e => {
   if (e.pointerId === leverPid) { leverY = at(e).y; return; }
   const g = gestures.get(e.pointerId); if (!g || g.done) return;
   const S = Math.min(innerWidth, innerHeight), dx = e.clientX - g.x, dy = e.clientY - g.y;
+  if (V3.on && !g.look && e.timeStamp - g.t > 350 && Math.hypot(dx, dy) > 0.02 * S) { g.look = V3.turn.held = true; g.lx = e.clientX; g.ly = e.clientY; }
+  if (g.look) { const T = V3.turn, k = 2.2 / innerHeight; T.x = SIM.clamp(T.x - (e.clientX - g.lx) * k, -2.6, 2.6); T.y = SIM.clamp(T.y + (e.clientY - g.ly) * k, -1.2, 1.2); g.lx = e.clientX; g.ly = e.clientY; return; }
   if (e.timeStamp - g.t <= 350 && Math.abs(dx) >= 0.1 * S && Math.abs(dx) >= 2 * Math.abs(dy)) { g.done = true; hit.add('KeyQ'); }
 });
 function pointerEnd(e) {
   if (e.pointerId === leverPid) { leverPid = null; return; }
-  const g = gestures.get(e.pointerId); gestures.delete(e.pointerId);
+  const g = gestures.get(e.pointerId); gestures.delete(e.pointerId); if (g && g.look) { V3.turn.held = false; return; }
   if (!g || g.done || e.type === 'pointercancel') return;
   const S = Math.min(innerWidth, innerHeight);
   if (e.timeStamp - g.t <= 250 && Math.hypot(e.clientX - g.x, e.clientY - g.y) <= 0.04 * S) hit.add('Space');
@@ -271,6 +278,7 @@ function drawString(k, skin) {
   const c = state.R.pench.crossings[0]; livePath(k, k.pts, c && [sx(c.x), sy(c.y)]); strokeString(skin, f, hot, state.slide[k.id], k.heat * (c ? 1 : 0.5), k.fresh); ctx.restore();
 }
 function bar(x, y, w, h, f, c) { // string left on the spool: the winds show as slanted threads
+  if (slim()) { h *= 0.62; ctx.fillStyle = 'rgba(255,255,255,.24)'; ctx.beginPath(); ctx.roundRect(x, y, w, h, h / 2); ctx.fill(); const q = w * SIM.clamp(f, 0, 1); if (q > 1) { ctx.fillStyle = c === RIVAL.main ? '#3cc9bf' : c; ctx.beginPath(); ctx.roundRect(x, y, q, h, h / 2); ctx.fill(); } return; }
   ctx.fillStyle = INK; ctx.beginPath(); ctx.roundRect(x - 3, y - 3, w + 6, h + 6, 7); ctx.fill();
   const v = w * SIM.clamp(f, 0, 1); ctx.save(); ctx.beginPath(); ctx.roundRect(x, y, w, h, 4); ctx.clip();
   ctx.fillStyle = '#e9dcc3'; ctx.fillRect(x, y, w, h); ctx.fillStyle = c; ctx.fillRect(x, y, v, h);
@@ -353,16 +361,18 @@ function tear(x, y, n, colors) { // throw n scraps from a point in the sky
 }
 function label(s, x, y, size, c, align = 'center') { // ink on a soft cream edge, readable on any sky
   ctx.font = `bold ${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-  ctx.strokeStyle = CREAM; ctx.lineWidth = size * 0.24; ctx.strokeText(s, x, y + size * 0.06); text(s, x, y, size, c, align);
+  ctx.strokeStyle = slim() ? 'rgba(10,15,26,.42)' : CREAM; ctx.lineWidth = size * (slim() ? 0.17 : 0.24); ctx.strokeText(s, x, y + size * 0.06); text(s, x, y, size, c, align);
 }
 function display(s, x, y, size, c, shade) { // big words, cut from two sheets of kite paper
   ctx.font = `800 ${size}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; const d = size * 0.055;
+  if (slim()) { ctx.save(); ctx.font = `700 ${size * 0.9}px ${FONT}`; ctx.shadowColor = 'rgba(8,14,30,.6)'; ctx.shadowBlur = size * 0.3; ctx.shadowOffsetY = size * 0.05; ctx.fillStyle = '#fffaf0'; ctx.fillText(s, x, y); ctx.restore(); return; }
   ctx.strokeStyle = INK; ctx.lineWidth = size * 0.2; ctx.strokeText(s, x + d, y + d); ctx.strokeText(s, x, y);
   ctx.strokeStyle = shade; ctx.lineWidth = size * 0.12; ctx.strokeText(s, x + d, y + d);
   ctx.strokeStyle = CREAM; ctx.strokeText(s, x, y); ctx.fillStyle = c; ctx.fillText(s, x, y);
 }
-function panel(x, y, w, h) { ctx.fillStyle = 'rgba(255,246,226,.95)'; ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.beginPath(); ctx.roundRect(x, y, w, h, 12); ctx.fill(); ctx.stroke(); }
+function panel(x, y, w, h) { if (slim()) { ctx.fillStyle = GLASS; ctx.beginPath(); ctx.roundRect(x, y, w, h, 14); ctx.fill(); return; } ctx.fillStyle = 'rgba(255,246,226,.95)'; ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.beginPath(); ctx.roundRect(x, y, w, h, 12); ctx.fill(); ctx.stroke(); }
 function plate(x, y, w, h, side, c) { // a name plate with a swallow tail in the kite's colour, like a flag
+  if (slim()) { panel(x, y, w, h); ctx.fillStyle = side ? '#3cc9bf' : c; ctx.beginPath(); ctx.roundRect(side ? x + w - 4 : x, y + 12, 4, h - 24, 2); ctx.fill(); return; }
   const X = v => side ? x + w - v : x + v; ctx.lineJoin = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
   ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(X(w - 24), y + 6); ctx.lineTo(X(w + 13), y + 6); ctx.lineTo(X(w), y + h / 2); ctx.lineTo(X(w + 13), y + h - 6); ctx.lineTo(X(w - 24), y + h - 6); ctx.closePath(); ctx.fill(); ctx.stroke();
   panel(x, y, w, h);
@@ -391,7 +401,7 @@ function drawPlates(R, w) {
     text(i ? rival().name : 'You', tx, 31, 24, INK, 'left');
     if (k.fresh > 0) { label('Fresh manjha', x + pw / 2, 103, 21, INK); }
     for (let n = 0; n < tune.wins_needed; n++) { // a small kite for each round won
-      const kx = tx + bw - 10 - n * 24; ctx.fillStyle = n < state.wins[i] ? skin.second : '#dccfb6'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
+      const kx = tx + bw - 10 - n * 24; ctx.fillStyle = n < state.wins[i] ? (slim() ? '#ffffff' : skin.second) : slim() ? 'rgba(255,255,255,.12)' : '#dccfb6'; ctx.strokeStyle = slim() ? 'rgba(255,255,255,.75)' : INK; ctx.lineWidth = slim() ? 1.5 : 2.5;
       ctx.beginPath(); ctx.moveTo(kx, 20); ctx.lineTo(kx + 9, 30); ctx.lineTo(kx, 41); ctx.lineTo(kx - 9, 30); ctx.closePath(); ctx.fill(); ctx.stroke();
     }
   });
@@ -399,7 +409,7 @@ function drawPlates(R, w) {
   label(`Round ${R.round}`, wide ? hx - 12 : hx + 4, wide ? 40 : R.kites[0].fresh > 0 ? 130 : 96, 26, INK, wide ? 'right' : 'left');
   const wy = R.kites[0].fresh > 0 ? 162 : 128; label(`Wind ${w.toFixed(0)}`, wide ? hx + 12 : hx + 4, wide ? 40 : wy, 24, INK, 'left');
   const ax = wide ? hx + 96 : hx + 88, ay = wide ? 40 : wy; ctx.lineCap = 'round';
-  for (const [c, lw] of [[CREAM, 10], [INK, 4.5]]) { ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + al, ay); ctx.moveTo(ax + al - 8, ay - 8); ctx.lineTo(ax + al, ay); ctx.lineTo(ax + al - 8, ay + 8); ctx.stroke(); }
+  for (const [c, lw] of slim() ? [['rgba(10,15,26,.4)', 6], ['#ffffff', 2.5]] : [[CREAM, 10], [INK, 4.5]]) { ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + al, ay); ctx.moveTo(ax + al - 8, ay - 8); ctx.lineTo(ax + al, ay); ctx.lineTo(ax + al - 8, ay + 8); ctx.stroke(); }
   ICONS().forEach(drawIcon); drawRail();
 }
 function drawGauges(R) { // what moves every frame
@@ -410,7 +420,9 @@ function drawGauges(R) { // what moves every frame
   });
   drawLever(R.kites[0]);
   const k = R.kites[0], by = H - 34, chip = (x, w, s, cd, max) => { // thumka and flip, filling as they come back
-    const ready = cd <= 0, y = by + (ready ? 0 : 3); ctx.beginPath(); ctx.roundRect(x, by - 16, w, 40, 11); ctx.fillStyle = INK; ctx.fill();
+    const ready = cd <= 0, y = by + (ready ? 0 : 3);
+    if (slim()) { panel(x, by - 21, w, 40); ctx.save(); ctx.beginPath(); ctx.roundRect(x, by - 21, w, 40, 14); ctx.clip(); ctx.fillStyle = ready ? '#ffc44d' : 'rgba(255,255,255,.6)'; ctx.fillRect(x, by + 16, w * (1 - cd / max), 3); ctx.restore(); ctx.globalAlpha = ready ? 1 : 0.6; text(s, x + w / 2, by - 2, 23, INK); ctx.globalAlpha = 1; return; }
+    ctx.beginPath(); ctx.roundRect(x, by - 16, w, 40, 11); ctx.fillStyle = INK; ctx.fill();
     ctx.beginPath(); ctx.roundRect(x, y - 21, w, 40, 11); ctx.fillStyle = '#dccfb6'; ctx.fill();
     ctx.save(); ctx.clip(); ctx.fillStyle = ready ? '#ffc44d' : '#ffdf9c'; ctx.fillRect(x, y - 21, w * (1 - cd / max), 40); ctx.restore();
     ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.roundRect(x, y - 21, w, 40, 11); ctx.stroke(); text(s, x + w / 2, y - 1, 24, INK);
@@ -425,7 +437,7 @@ function drawGauges(R) { // what moves every frame
   }
 }
 function drawIcon(i) { // pause, go on, sound
-  ctx.save(); ctx.translate(i.x, i.y); ctx.scale(0.86, 0.86); panel(-27, -27, 54, 54); ctx.fillStyle = INK; ctx.strokeStyle = INK; ctx.lineWidth = 4; const x = 0, y = 0;
+  ctx.save(); ctx.translate(i.x, i.y); ctx.scale(0.86, 0.86); panel(-27, -27, 54, 54); ctx.fillStyle = ctx.strokeStyle = slim() ? '#ffffff' : INK; ctx.lineWidth = 4; const x = 0, y = 0;
   if (i.code === 'KeyP') {
     if (scene === 'pause') { ctx.beginPath(); ctx.moveTo(x - 8, y - 13); ctx.lineTo(x + 14, y); ctx.lineTo(x - 8, y + 13); ctx.closePath(); ctx.fill(); }
     else { ctx.fillRect(x - 11, y - 13, 8, 26); ctx.fillRect(x + 3, y - 13, 8, 26); }
@@ -436,6 +448,10 @@ function drawIcon(i) { // pause, go on, sound
 }
 function drawRail() {
   const b = leverBox(), Y = v => b.bot - v * b.len, x = b.x;
+  if (slim()) { // a thin track: blue lets go, white holds, amber pulls
+    ctx.fillStyle = GLASS; ctx.beginPath(); ctx.roundRect(x - 9, b.top - 9, 18, b.len + 18, 9); ctx.fill();
+    for (const [a, z, c] of [[0, 0.24, '#86cdf0'], [0.26, 0.44, '#ffffff'], [0.46, 1, '#ffb52e']]) { ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(x - 3, Y(z), 6, (z - a) * b.len, 3); ctx.fill(); } return;
+  }
   ctx.lineJoin = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.fillStyle = '#a9662c'; // a wooden rail for the charkhi to ride
   ctx.beginPath(); ctx.roundRect(x - 15, b.top - 12, 30, b.len + 24, 11); ctx.fill(); ctx.stroke();
   ctx.save(); ctx.beginPath(); ctx.roundRect(x - 8, b.top - 4, 16, b.len + 8, 6); ctx.clip();
@@ -453,10 +469,10 @@ function drawStrain(k, x, y, r) { // round your kite, where you are already look
   if (k.strain < 15) return;
   const hot = k.strain >= 80, a0 = Math.PI * 0.75, sweep = Math.PI * 1.5, end = a0 + sweep * k.strain / 100; ctx.lineCap = 'round';
   ctx.globalAlpha = SIM.clamp((k.strain - 15) / 20, 0, 1);
-  ctx.strokeStyle = INK; ctx.lineWidth = 13; ctx.beginPath(); ctx.arc(x, y, r, a0, a0 + sweep); ctx.stroke();
-  ctx.strokeStyle = CREAM; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(x, y, r, a0, a0 + sweep); ctx.stroke();
-  ctx.strokeStyle = hot ? (Math.floor(state.clock * 10) % 2 ? RED : '#ff7a63') : '#e0622e'; ctx.beginPath(); ctx.arc(x, y, r, a0, end); ctx.stroke();
-  const m = a0 + sweep * 0.8; ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.lineCap = 'butt'; ctx.beginPath(); ctx.moveTo(x + Math.cos(m) * (r - 7), y + Math.sin(m) * (r - 7)); ctx.lineTo(x + Math.cos(m) * (r + 7), y + Math.sin(m) * (r + 7)); ctx.stroke();
+  const S = slim(); ctx.strokeStyle = S ? 'rgba(10,15,26,.35)' : INK; ctx.lineWidth = S ? 7 : 13; ctx.beginPath(); ctx.arc(x, y, r, a0, a0 + sweep); ctx.stroke();
+  ctx.strokeStyle = S ? 'rgba(255,255,255,.35)' : CREAM; ctx.lineWidth = S ? 3 : 8; ctx.beginPath(); ctx.arc(x, y, r, a0, a0 + sweep); ctx.stroke();
+  ctx.strokeStyle = hot ? (Math.floor(state.clock * 10) % 2 ? RED : '#ff7a63') : S ? '#ffb02e' : '#e0622e'; ctx.beginPath(); ctx.arc(x, y, r, a0, end); ctx.stroke();
+  const m = a0 + sweep * 0.8; ctx.strokeStyle = S ? '#ffffff' : INK; ctx.lineWidth = S ? 2 : 3; ctx.lineCap = 'butt'; ctx.beginPath(); ctx.moveTo(x + Math.cos(m) * (r - 7), y + Math.sin(m) * (r - 7)); ctx.lineTo(x + Math.cos(m) * (r + 7), y + Math.sin(m) * (r + 7)); ctx.stroke();
   if (hot) label('Ease off!', x, y + r + 8, 26, RED); ctx.globalAlpha = 1;
 }
 // Teaching: one line at a time, each gone once it is done.
@@ -598,7 +614,7 @@ function again(dt) { // a short wait, so a last thumka never skips the end scree
   if (state.endT > 0.6 && (start() || pressed('KeyR'))) { reset(); scene = 'play'; }
 }
 function endScreen(title, sub, won) {
-  drawWorld(); ctx.fillStyle = mood === 'night' ? 'rgba(20,20,60,.12)' : V3.on ? 'rgba(255,243,214,.12)' : 'rgba(255,243,214,.3)'; ctx.fillRect(0, 0, W, H); if (!V3.on) drawScraps();
+  drawWorld(); ctx.fillStyle = mood === 'night' ? 'rgba(20,20,60,.12)' : V3.on ? 'rgba(10,16,32,.16)' : 'rgba(255,243,214,.3)'; ctx.fillRect(0, 0, W, H); if (!V3.on) drawScraps();
   const t = state.clock, wide = W > H, dx = wide ? 290 : 220, y = H * 0.56, up = won ? YOU : RIVAL, lost = won ? RIVAL : YOU;
   display(title, W / 2, H * 0.2, wide ? 124 : 84, won ? YOU.second : RIVAL.string, won ? YOU.main : RIVAL.second); label(sub, W / 2, H * 0.2 + (wide ? 98 : 78), 32, INK);
   if (!V3.on) drawKite(W / 2 + (won ? -dx : dx), y + Math.sin(t * 2) * 10, 90 + Math.sin(t) * 10, up, wide ? 112 : 88); // the winner flies, the other one tumbles
@@ -611,7 +627,7 @@ function endScreen(title, sub, won) {
 function keyRow(x, y, keys, what) {
   ctx.font = `bold 24px ${FONT}`; let X = x;
   for (const k of keys) {
-    const w = Math.max(38, ctx.measureText(k).width + 22); ctx.fillStyle = INK; ctx.beginPath(); ctx.roundRect(X, y - 13, w, 31, 7); ctx.fill();
+    const w = Math.max(38, ctx.measureText(k).width + 22); if (slim()) { ctx.fillStyle = 'rgba(255,255,255,.16)'; ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.roundRect(X, y - 16, w, 32, 8); ctx.fill(); ctx.stroke(); text(k, X + w / 2, y, 21, INK); X += w + 8; continue; } ctx.fillStyle = INK; ctx.beginPath(); ctx.roundRect(X, y - 13, w, 31, 7); ctx.fill();
     ctx.fillStyle = '#ffffff'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.roundRect(X, y - 17, w, 31, 7); ctx.fill(); ctx.stroke(); text(k, X + w / 2, y - 1, 22, INK); X += w + 8;
   }
   text(what, x + 108, y, 25, INK, 'left');
@@ -638,8 +654,8 @@ const scenes = {
       });
       display(TITLE, W / 2, H * (wide ? 0.145 : 0.12), wide ? 136 : 104, YOU.second, YOU.main); label('Cross strings. The faster string cuts.', W / 2, H * (wide ? 0.145 : 0.12) + (wide ? 93 : 80), 31, INK);
       const touch = usedTouch || matchMedia('(pointer: coarse)').matches;
-      const rows = touch ? [[[], 'Right thumb up: pull hard (khench)'], [[], 'Middle of the lever: hold'], [[], 'Let go: slack, and the nose spins (dheel)'], [[], 'Left thumb: tap for thumka, swipe to flip']]
-        : [[['W'], 'Pull hard (khench)'], [['S'], 'Hold the line'], [[], 'Let go: slack (dheel), and the nose spins'], [['Space'], 'Thumka, a quick jerk along the nose'], [['Q'], 'Flip which way it spins'], [['P', 'M'], 'Pause, mute']];
+      const rows = touch ? [[[], 'Right thumb up: pull hard (khench)'], [[], 'Middle of the lever: hold'], [[], 'Let go: slack, and the nose spins (dheel)'], [[], 'Left thumb: tap for thumka, swipe to flip'], ...(V3.on ? [[[], 'Slow drag on the left: look around']] : [])]
+        : [[['W'], 'Pull hard (khench)'], [['S'], 'Hold the line'], [[], 'Let go: slack (dheel), and the nose spins'], [['Space'], 'Thumka, a quick jerk along the nose'], [['Q'], 'Flip which way it spins'], ...(V3.on ? [[['Mouse'], 'Hold the right button to look around']] : []), [['P', 'M'], 'Pause, mute']];
       const pw = Math.min(W - 40, 610), y = H * (wide ? 0.325 : 0.475), gap = touch ? 44 : 43; panel(W / 2 - pw / 2, y, pw, rows.length * gap + 22);
       rows.forEach(([k, what], i) => { const Y = y + 33 + i * gap; if (k.length) keyRow(W / 2 - pw / 2 + 24, Y, k, what); else text(what, touch ? W / 2 : W / 2 - pw / 2 + 24 + 108, Y, 25, INK, touch ? 'center' : 'left'); });
       label(`${touch ? 'Tap to start' : 'Enter to start'}. First to ${tune.wins_needed} cuts wins`, W / 2, y + rows.length * gap + 56, 34, INK);
