@@ -6,6 +6,7 @@
 - 1. Controls: "A: one button, the nose spins on its own while released. but think about more like - pulling stringth a lever or something and add few other things"
 - 2. Cutting: "Faster string saws"; "make multiple strategies not a single"
 - 3. Lever scheme: "Lock these in"
+- After play: "use the belender and other skills , we want it to be more visually appealing"
 
 **Pitch:** Work a charkhi lever to fly a fighter kite on a live string, and out-slide your rival's string until it snaps: Bo-kaata!
 
@@ -20,7 +21,7 @@
 **Intent:**
 
 ## Look and references
-- Look: "Sankranti noon": pale warm sky from cream to light blue, two-tone paper kites (red, marigold, teal, magenta) with one dark outline, and flat rooftops with a crowd at the bottom edge. Strings and kites have the strongest contrast; red means strain. Every figure drawn, no emoji, no plain circles.
+- Look: "Sankranti noon": a bright blue sky fading to warm cream over the roofs, white clouds and far-off kites. Two-tone paper kites (marigold and indigo against teal and magenta) with sunlight in the paper and one dark outline. Painted old-city (pol) houses with flat terraces, a cheering crowd and the two flyers with their charkhis. Modelled in Blender, drawn as sprites. Lettering in Baloo 2. Strings and kites have the strongest contrast; red means strain. No emoji, no plain circles.
 - References: real Makar Sankranti kite fighting; no other game *(guessed)*
 - View: 2D side view · Camera: follows your kite and zooms to keep both kites in view *(guessed)*
 
