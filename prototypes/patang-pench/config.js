@@ -15,6 +15,15 @@ window.CONFIG = {
   drift_factor: { value: 0.4, min: 0, max: 0.5, step: 0.02 },    // downwind m/s per m/s of wind
   lift_factor: { value: 0.6, min: 0, max: 1, step: 0.05 },       // lift per m/s of wind, taut
   sink_speed: { value: 2, min: 0.5, max: 5, step: 0.25 },        // m/s
+  // Staying in the air (NOT in the docs: added after the first play, when kites and thread lay on the roofs)
+  wind_carry: { value: 6, min: 0, max: 10, step: 0.5 },          // m/s a loose kite is carried out along its line, at base wind
+  fly_floor: { value: 14, min: 3, max: 30, step: 1 },            // m, the lowest a kite flies near its own terrace
+  low_angle: { value: 20, min: 0, max: 45, step: 1 },            // degrees above the horizon, the lowest a line lies further out
+  floor_soft: { value: 8, min: 1, max: 20, step: 1 },            // m above that height where a dive starts to flatten out
+  floor_push: { value: 0.8, min: 0, max: 3, step: 0.1 },         // m/s of lift for each m below it (plus 3 m)
+  free_drift: { value: 0.9, min: 0, max: 1.5, step: 0.1 },       // share of the wind speed a cut kite sails off at
+  free_sink: { value: 1.4, min: 0, max: 6, step: 0.2 },          // m/s a cut kite sinks
+  bot_rest: { value: 45, min: 10, max: 80, step: 5 },            // the rival starts a new pull only below this strain
   // Lever (charkhi-lever-input.md)
   pull_floor: { value: 0.2, min: 0, max: 0.5, step: 0.05 },      // pull at the first step of khench
   spring_time: { value: 0.15, min: 0.05, max: 0.5, step: 0.01 }, // s, lever falls from full to 0
@@ -25,7 +34,12 @@ window.CONFIG = {
   dheel_rate: { value: 8, min: 4, max: 12, step: 0.5 },          // m/s paid out
   reel_max: { value: 6, min: 3, max: 10, step: 0.5 },            // m/s reeled in at full pull
   slack_band: { value: 3, min: 0.5, max: 8, step: 0.25 },        // m of slack from taut to loose
-  launch_line: { value: 20, min: 10, max: 60, step: 5 },         // m of line at the start of a round
+  belly_min: { value: 1.5, min: 0.5, max: 6, step: 0.25 },       // NOT in the docs: m of loose line allowed, plus
+  belly_share: { value: 0.03, min: 0, max: 0.2, step: 0.01 },    //   this share of the distance to the kite
+  gather_rate: { value: 14, min: 0, max: 30, step: 1 },          // m/s of loose line gathered in by hand
+  loosen_time: { value: 0.35, min: 0.1, max: 1, step: 0.05 },    // s from letting go to a fully loose line
+  thread_lift: { value: 0.65, min: 0, max: 0.9, step: 0.05 },     // how high the wind holds the thread, as a share of a straight line
+  launch_line: { value: 35, min: 10, max: 60, step: 5 },         // m of line at the start of a round (the docs say 20)
   strain_rate: { value: 20, min: 10, max: 40, step: 1 },         // strain/s at full pull, base wind
   hold_recover: { value: 10, min: 0, max: 30, step: 1 },         // strain/s
   dheel_recover: { value: 30, min: 10, max: 60, step: 1 },       // strain/s
