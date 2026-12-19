@@ -11,7 +11,7 @@
   @font-face { font-family: 'Baloo 2'; src: url('assets/font/Baloo2-latin.woff') format('woff'); font-weight: 400 800; }
   html, body { margin: 0; height: 100%; background: #4aa9dd; overflow: hidden; overscroll-behavior: none; }
   body { font-variant-numeric: tabular-nums; }
-  canvas { display: block; margin: 0 auto; touch-action: none; user-select: none; -webkit-user-select: none; }
+  canvas { display: block; position: relative; margin: 0 auto; touch-action: none; user-select: none; -webkit-user-select: none; }
 </style>
 </head>
 <body>
@@ -21,6 +21,8 @@
 <script src="assets/art.js"></script>
 <script src="sound.js"></script>
 <script src="look.js"></script>
+<script src="vendor/three.js"></script>
+<script src="assets/meshes.js"></script>
 <script>
 'use strict';
 // The one-shot's starter: only what the checks read. Keep the fixed step, the clock hook,
@@ -62,6 +64,7 @@ function fit() { // fills the window at any size and pixel ratio
   canvas.style.marginTop = Math.max(0, Math.floor((innerHeight - H * s) / 2)) + 'px';
   canvas.style.imageRendering = PIXEL ? 'pixelated' : 'auto';
   ctx.setTransform(r, 0, 0, r, 0, 0); ctx.imageSmoothingEnabled = !PIXEL; ctx.imageSmoothingQuality = 'high';
+  if (window.V3) V3.fit();
 }
 addEventListener('resize', () => { fit(); drawFrame(); }); fit(); // redrawn at once, so turning a phone never flashes
 function clear(c) { ctx.fillStyle = c; ctx.fillRect(0, 0, W, H); }
@@ -170,6 +173,7 @@ const cam = { x: 88, y: 40, s: 9, px: 88, py: 40, ps: 9 };
 const lerp = (a, b, f) => a + (b - a) * f;
 const mod = (a, n) => ((a % n) + n) % n;
 const hash = i => mod(Math.sin(i * 127.1 + 3.7) * 43758.5453, 1); // the same city every time
+const spot = (x, y) => V3.on ? V3.spot(x, y) : { x: sx(x), y: sy(y) }; // where a point of the sky is on the screen, in either view
 let blend = 1; // between the last two rule ticks
 let view = { x: 88, y: 40, s: 9 };
 const sx = x => (x - view.x) * view.s + W / 2, sy = y => H / 2 - (y - view.y) * view.s;
@@ -278,6 +282,7 @@ function drawWorld() {
   const R = state.R, a = ALPHA;
   blend = scene === 'play' ? Math.min(1, (state.half + a * state.rate) / 2) : 1;
   view = { x: lerp(cam.px, cam.x, a), y: lerp(cam.py, cam.y, a), s: lerp(cam.ps, cam.s, a) };
+  if (V3.on) { V3.draw(); if (scene === 'play' || scene === 'pause') V3.over(); return; } // view3d.js draws the world, this canvas only the words
   drawSky();
   ctx.save(); if (shake > 0 && !CALM) ctx.translate((fx() - 0.5) * shake + kick.x, (fx() - 0.5) * shake + kick.y);
   drawWind(R); drawBirds(); drawRoofs(R);
@@ -412,7 +417,7 @@ function drawGauges(R) { // what moves every frame
   };
   chip(14, 180, usedTouch ? 'Tap: thumka' : 'Space: thumka', k.thumkaCd, 30 * tune.thumka_cooldown);
   chip(202, usedTouch ? 132 : 90, usedTouch ? 'Swipe: flip' : 'Q: flip', k.flipCd, 30 * tune.flip_cooldown);
-  const f = R.kites[1], X = sx(f.x), Y = sy(f.y); // the rival off screen: an arrow at the edge
+  const f = R.kites[1], { x: X, y: Y } = spot(f.x, f.y); // the rival off screen: an arrow at the edge
   if (f.attached && (X < 0 || X > W || Y < 0 || Y > H)) {
     const x = SIM.clamp(X, 40, W - 130), y = SIM.clamp(Y, 110, H - 130);
     ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(Y - y, X - x)); ctx.fillStyle = RIVAL.main; ctx.strokeStyle = INK; ctx.lineWidth = 3;
@@ -591,11 +596,11 @@ function again(dt) { // a short wait, so a last thumka never skips the end scree
   if (state.endT > 0.6 && (start() || pressed('KeyR'))) { reset(); scene = 'play'; }
 }
 function endScreen(title, sub, won) {
-  drawWorld(); ctx.fillStyle = mood === 'night' ? 'rgba(20,20,60,.12)' : 'rgba(255,243,214,.3)'; ctx.fillRect(0, 0, W, H); drawScraps();
+  drawWorld(); ctx.fillStyle = mood === 'night' ? 'rgba(20,20,60,.12)' : V3.on ? 'rgba(255,243,214,.12)' : 'rgba(255,243,214,.3)'; ctx.fillRect(0, 0, W, H); if (!V3.on) drawScraps();
   const t = state.clock, wide = W > H, dx = wide ? 290 : 220, y = H * 0.56, up = won ? YOU : RIVAL, lost = won ? RIVAL : YOU;
   display(title, W / 2, H * 0.2, wide ? 124 : 84, won ? YOU.second : RIVAL.string, won ? YOU.main : RIVAL.second); label(sub, W / 2, H * 0.2 + (wide ? 98 : 78), 32, INK);
-  drawKite(W / 2 + (won ? -dx : dx), y + Math.sin(t * 2) * 10, 90 + Math.sin(t) * 10, up, wide ? 112 : 88); // the winner flies, the other one tumbles
-  drawKite(W / 2 + (won ? dx : -dx), y + 40, -60 + Math.sin(t * 1.3) * 25, lost, wide ? 66 : 54);
+  if (!V3.on) drawKite(W / 2 + (won ? -dx : dx), y + Math.sin(t * 2) * 10, 90 + Math.sin(t) * 10, up, wide ? 112 : 88); // the winner flies, the other one tumbles
+  if (!V3.on) drawKite(W / 2 + (won ? dx : -dx), y + 40, -60 + Math.sin(t * 1.3) * 25, lost, wide ? 66 : 54);
   label(`${state.wins[0]} to ${state.wins[1]}`, W / 2, y - 14, 80, INK);
   const v = state.save; label(won ? (v.streak > 1 ? `${v.streak} wins in a row` : 'First win of a new streak') : `Best streak: ${v.best}`, W / 2, y + 48, 28, INK); label(`Loose kites caught: ${v.caught}`, W / 2, y + 84, 28, INK);
   label(usedTouch ? 'Tap to play again' : 'Enter to play again', W / 2, H * 0.84, 36, INK);
@@ -613,7 +618,7 @@ const scenes = {
   figures: {
     update(dt) { state.clock += dt; idleCloth(dt); },
     draw() {
-      view = { x: 88, y: 60, s: 6 }; drawSky(); const y = H * 0.4, at = [0.13, 0.35, 0.55, 0.72, 0.89], r = W > H ? 104 : 62;
+      V3.hide(); view = { x: 88, y: 60, s: 6 }; drawSky(); const y = H * 0.4, at = [0.13, 0.35, 0.55, 0.72, 0.89], r = W > H ? 104 : 62;
       drawKite(W * at[0], y, 90, YOU, r); drawKite(W * at[1], y, 90, RIVAL, r);
       drawFlyer(W * at[2], y + r, r * 2, 0); drawCrowd(0, W * at[3], y + r, r * 2, true); drawSpool(W * at[4], y, r * 0.48, state.clock * 0.3);
       ['Your patang', 'Rival tukkal', 'Flyer', 'Crowd', 'Charkhi'].forEach((s, i) => label(s, W * at[i], H * 0.72, W > H ? 30 : 24, INK));
@@ -623,9 +628,9 @@ const scenes = {
     update(dt) { state.clock += dt; idleCloth(dt); stepDuels(dt); if (start()) { reset(); scene = 'play'; } },
     draw() {
       const t = state.clock, wide = W > H, s = wide ? 13 : 9, r = wide ? 118 : 84, ky = H * (wide ? 0.43 : 0.32), R = state.R;
-      view = { x: 88, y: H / 2 / s - (wide ? 9 : 15), s }; drawSky(); drawRoofs(R);
+      view = { x: 88, y: H / 2 / s - (wide ? 9 : 15), s }; if (V3.on) V3.draw(); else { drawSky(); drawRoofs(R); }
       const at = [[W * (wide ? 0.115 : 0.2), ky + Math.sin(t) * 12, 78 + Math.sin(t * 0.8) * 12], [W * (wide ? 0.885 : 0.8), ky + 10 + Math.cos(t) * 12, 102 + Math.cos(t * 0.7) * 12]];
-      at.forEach(([x, y, hd], i) => { // the two flyers on the roofs hold these two kites
+      if (!V3.on) at.forEach(([x, y, hd], i) => { // the two flyers on the roofs hold these two kites
         const k = R.kites[i], X = sx(k.ax), Y = sy(0); ctx.beginPath(); ctx.moveTo(X, Y); ctx.quadraticCurveTo(lerp(X, x, 0.75), lerp(Y, y, 0.25) + 20, x, y); strokeString(SKIN[i], 0, false, t * 3);
         drawKite(x, y, hd, SKIN[i], r);
       });
@@ -675,7 +680,7 @@ const scenes = {
     update() { if (pressed('KeyP') || pressed('Escape') || pressed('Tap') || pressed('Enter')) scene = 'play'; },
     draw() {
       drawWorld(); ctx.fillStyle = 'rgba(255,243,214,.6)'; ctx.fillRect(0, 0, W, H); ICONS().forEach(drawIcon);
-      display('Paused', W / 2, H * 0.4, 104, YOU.second, YOU.main); label(usedTouch ? 'Tap to go on' : 'P to go on', W / 2, H * 0.4 + 92, 32, INK);
+      display('Paused', W / 2, H * 0.4, 104, YOU.second, YOU.main); label(usedTouch ? 'Tap to go on' : 'P to go on', W / 2, H * 0.4 + 92, 32, INK); if (V3.can && !usedTouch) label(V3.on ? 'V for the flat picture' : 'V for the 3D terrace', W / 2, H * 0.4 + 138, 26, INK);
     },
   },
   over: { update: again, draw() { endScreen(`${rival().name} wins`, state.last, false); } },
@@ -685,6 +690,7 @@ const scenes = {
 // ---- Loop: fixed step, frame time clamped ---------------------------------------------
 function step() {
   if (pressed('KeyM')) { setMuted(!muted); hit.delete('KeyM'); }
+  if (pressed('KeyV') && V3.can) { V3.on = !V3.on; if (!V3.on) V3.hide(); hit.delete('KeyV'); } // the flat picture is still there
   scenes[scene].update(STEP); hit.clear(); soundscape();
 }
 let last, acc = 0, ALPHA = 1; // ALPHA: how far the frame is between the last two steps
@@ -698,7 +704,13 @@ function tick() {
 function drawFrame() { scenes[scene].draw(); }
 let gap = 1 / 60, seen = 0;
 function frame() { // a slow device loses the extras, never the kites or the strings
-  const d = clock.now() - last; if (d < 0.2 && ++seen > 90) { gap += (d - gap) * 0.02; if (gap > 1 / 42) LOW = true; }
+  const d = clock.now() - last; if ((d < 0.2 || V3.on) && document.hasFocus() && !(V3.on && V3.busy) && ++seen > 60) { // a covered window is slowed by the browser, not by the game
+    gap += (Math.min(d, 0.2) - gap) * 0.02;
+    if (gap > 1 / 42) { // 3D gives up one thing at a time, and the flat picture is the last step
+      if (!V3.on) LOW = true; else if (V3.level < 3) { V3.level++; LOW = V3.level > 1; } else if (gap > 1 / 24) { V3.on = false; V3.hide(); } else LOW = true;
+      gap = 1 / 60; seen = 0;
+    }
+  }
   tick(); requestAnimationFrame(frame);
 }
 // A headless browser on a time budget runs timers but almost no animation frames: a timer
@@ -718,6 +730,10 @@ window.game = {
   },
 };
 
+</script>
+<script src="view3d.js"></script>
+<script>
+'use strict';
 reset();
 scene = params.get('scene') || 'title';
 last = clock.now();

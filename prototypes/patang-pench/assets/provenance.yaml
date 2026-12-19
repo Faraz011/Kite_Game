@@ -101,3 +101,20 @@
   licence: {id: OFL-1.1}
   date: 2026-12-19
   ships: true
+- path: vendor/three.js
+  origin: licensed
+  source: {product: three.js, version: "0.186.1", url: https://threejs.org}
+  licence: {id: MIT}
+  tool: "esbuild 0.28.2, one plain script for play from a file"
+  date: 2026-12-19
+  ships: true
+- path: assets/meshes.js
+  origin: code
+  tool: "assets/source/mesh3d.py, from the Blender models written for this game"
+  date: 2026-12-19
+  ships: true
+- path: assets/source/mesh3d.py
+  origin: code
+  tool: "written for this game: makes the 3D models"
+  date: 2026-12-19
+  ships: false

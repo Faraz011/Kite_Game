@@ -136,7 +136,7 @@ const FIRE = ['255,120,90', '255,210,90', '120,230,200', '255,110,190', '150,170
 function launchFire(x, y, size) { shells.push({ x, y: H + 10, ty: y, v: (H + 10 - y) / 0.8, size, c: FIRE[Math.floor(fx() * FIRE.length)] }); }
 function stepFire(dt, every) { // every: seconds between shells, 0 for none
   if (every) { fireT -= dt; if (fireT <= 0) { fireT = every * (0.5 + fx()); launchFire(W * (0.08 + fx() * 0.84), H * (0.1 + fx() * 0.34), 0.7 + fx() * 0.7); } }
-  for (const s of shells) { s.y -= s.v * dt; if (s.y <= s.ty) { s.done = true; SOUND.firework(scene === 'play'); flashes.push({ x: s.x, y: s.y, life: 1, c: s.c, r: 190 * s.size }); const n = LOW ? 22 : 54; for (let i = 0; i < n; i++) { const a = i / n * 6.283, v = [340, 250, 150][i % 3] * s.size * (0.85 + fx() * 0.3); bits.push({ x: s.x, y: s.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, c: s.c }); } } }
+  for (const s of shells) { s.y -= s.v * dt; if (s.y <= s.ty) { s.done = true; SOUND.firework(scene === 'play'); if (V3.on) { V3.burst(s.size, s.c); continue; } flashes.push({ x: s.x, y: s.y, life: 1, c: s.c, r: 190 * s.size }); const n = LOW ? 22 : 54; for (let i = 0; i < n; i++) { const a = i / n * 6.283, v = [340, 250, 150][i % 3] * s.size * (0.85 + fx() * 0.3); bits.push({ x: s.x, y: s.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, c: s.c }); } } }
   shells = shells.filter(s => !s.done);
   for (const b of bits) { const q = Math.exp(-dt * 2.2); b.vx *= q; b.vy = b.vy * q + 70 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt * 0.75; }
   bits = bits.filter(b => b.life > 0); for (const f of flashes) f.life -= dt * 1.6; flashes = flashes.filter(f => f.life > 0);
@@ -229,7 +229,7 @@ let shouts = [];
 function shout(s, x, y, who) { if (who) shouts = shouts.filter(b => b.who !== who); if (shouts.length < 3) shouts.push({ s, x, y, who, t: 0 }); } // who: a kite to stay with, or none for the roofs
 function drawShouts() {
   for (const b of shouts) {
-    const k = b.who, X = SIM.clamp(k ? sx(k.x) + 62 : b.x, 90, W - 220), Y = SIM.clamp(k ? sy(k.y) - 74 : b.y, state.R.outcome ? H * 0.46 : 110, H - 130), a = Math.min(1, b.t * 8, (1.9 - b.t) * 4), p = Math.min(1, 0.6 + b.t * 4); if (a <= 0) continue;
+    const k = b.who, q = k && spot(k.x, k.y), X = SIM.clamp(k ? q.x + 62 : b.x, 90, W - 220), Y = SIM.clamp(k ? q.y - 74 : b.y, state.R.outcome ? H * 0.46 : 110, H - 130), a = Math.min(1, b.t * 8, (1.9 - b.t) * 4), p = Math.min(1, 0.6 + b.t * 4); if (a <= 0) continue;
     ctx.save(); ctx.globalAlpha = a; ctx.translate(X, Y - b.t * 6); ctx.scale(p, p); ctx.font = `bold 24px ${FONT}`; const w = ctx.measureText(b.s).width + 30;
     ctx.fillStyle = k ? (SKIN[k.id].main) : CREAM; ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.roundRect(-w / 2, -20, w, 38, 15); ctx.moveTo(-w / 2 + 22, 16); ctx.lineTo(-w / 2 + 10, 34); ctx.lineTo(-w / 2 + 42, 17); ctx.fill(); ctx.stroke(); ctx.fillRect(-w / 2 + 22, 10, 19, 8);
     text(b.s, 0, -1, 24, k && k.id ? '#ffffff' : INK); ctx.restore();

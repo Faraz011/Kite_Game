@@ -9,12 +9,14 @@
 - After play: "use the belender and other skills , we want it to be more visually appealing"
 - After play: "we have to fix few things like the kite and the thread is touching the ground too unrealistic and we can also play something around with layout , room is very less , view is looking very small , think about this"
 - After play: "it is looking very dull not much movement and other things , now game are much much realistic and very interaction , attracting , research about these things , use suitable skills and agents and make it better"
+- After play: "can we try something like other layouts like 3d view some very good and high quality by making each component in render bcs the current is very dull like looking on a screen"
+- 3D view: "On your terrace"
 
 **Pitch:** Work a charkhi lever to fly a fighter kite on a live string, and out-slide your rival's string until it snaps: Bo-kaata!
 
 **Genre:** one-on-one duel (fighting), kite flying
 
-**Controls:** Phone: right thumb drags the lever; left thumb taps for thumka and swipes for kanni flip. Keyboard: W pulls, S holds, letting go is dheel, Space is thumka, Q is flip. Mouse: drag the lever.
+**Controls:** Phone: right thumb drags the lever; left thumb taps for thumka and swipes for kanni flip. Keyboard: W pulls, S holds, letting go is dheel, Space is thumka, Q is flip, V switches between 3D and flat. Mouse: drag the lever.
 
 **Question:** Does spin-and-pull feel good on a phone, and is out-sliding a bot's string fun?
 
@@ -23,12 +25,12 @@
 **Intent:**
 
 ## Look and references
-- Look: "Sankranti noon": a bright blue sky fading to warm cream over the roofs, white clouds and far-off kites. Two-tone paper kites (marigold and indigo against teal and magenta) with sunlight in the paper and one dark outline. Painted old-city (pol) houses with flat terraces, a cheering crowd and the two flyers with their charkhis. Modelled in Blender, drawn as sprites. Lettering in Baloo 2. Strings and kites have the strongest contrast; red means strain. No emoji, no plain circles.
+- Look: "Sankranti noon": a bright blue sky fading to warm cream over the roofs, white clouds and far-off kites. Two-tone paper kites (marigold and indigo against teal and magenta) with sunlight in the paper and one dark outline. Painted old-city (pol) houses with flat terraces, a cheering crowd and the two flyers with their charkhis. Modelled in Blender and shown as real 3D models, with sunlight, shadows and clouds. Lettering in Baloo 2. Strings and kites have the strongest contrast; red means strain. No emoji, no plain circles.
 - Time of day: noon in round 1, sunset in round 2, night with lanterns, lit windows and fireworks in round 3 *(guessed)*
 - Movement: the kites bend and ripple like paper, strings tremble and glow on a long stroke, and there is wind, birds, other people's kite fights, and a crowd that shouts and cheers. Devices that ask for less motion get less shake
 - Sound: a live dhol beat and plucked tune that build with the fight, crowd, wind, charkhi and sawing strings *(guessed)*
 - References: real Makar Sankranti kite fighting; no other game *(guessed)*
-- View: 2D side view · Camera: close on the two kites and the crossing strings, with the sky filling the screen; the rooftops stay along the bottom edge and fall away as the kites climb. Thin panels along the edges, the hint at the bottom, and strain drawn as a ring round your kite *(guessed)*
+- View: 3D, standing on your own terrace behind your flyer, with your family beside you, the city below and the sky ahead · Camera: turns and zooms to keep both kites in view, and leans in for a fight and the cut. The earlier flat side view is still there: V switches to it, and a computer that cannot draw 3D gets it by itself. Thin panels along the edges, the hint at the bottom, and strain drawn as a ring round your kite *(guessed)*
 
 ## First minute
 Your kite is already up. Prompts teach one thing at a time: let go and the nose spins; pull when it points where you want to go; tap for thumka. The rival drifts in, the strings cross, sparks fly off the losing string, and health bars show who is winning. *(guessed)*
@@ -55,6 +57,7 @@ Three rivals, each with a habit: Chintu lets line run, Bunty pulls, Ustad mixes 
 - [x] Three named bot rivals that play by the same rules
 - [x] Touch, mouse and keyboard
 - [x] Living sky and music: three times of day, cloth kites, crowd, slow motion on the cut, dhol beat that follows the fight
+- [x] 3D terrace view: your roof, flyers, crowd and city as 3D models, kites of bending paper, real clouds
 - [x] Loose kites to catch: fresh manjha, a sharper string for 8 seconds
 - [x] Start, pause, results with win streak and kites caught, and mute
 
