@@ -1,0 +1,17 @@
+# AWS Amplify Hosting: every push to main puts the game online.
+# The game is plain files with no build step, so this only gathers what the browser needs.
+version: 1
+frontend:
+  phases:
+    build:
+      commands:
+        - mkdir -p site/assets site/vendor
+        - cd prototypes/patang-pench
+        - cp index.html config.js sim.js sound.js look.js view3d.js ../../site/
+        - cp -r assets/art.js assets/meshes.js assets/font ../../site/assets/
+        - cp vendor/three.js ../../site/vendor/
+        - cd ../..
+  artifacts:
+    baseDirectory: site
+    files:
+      - '**/*'
