@@ -49,7 +49,8 @@ const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 function fit() { // fills the window at any size and pixel ratio
   const ar = Math.max(0.45, Math.min(2.3, innerWidth / Math.max(1, innerHeight)));
-  if (ar >= 1) { H = 720; W = Math.round(720 * ar); } else { W = 720; H = Math.round(720 / ar); }
+  const short = Math.max(720, Math.min(900, Math.min(innerWidth, innerHeight) * 0.85)); // a bigger window shows more sky, not bigger panels
+  if (ar >= 1) { H = Math.round(Math.max(short, 1180 / ar)); W = Math.round(H * ar); } else { W = Math.round(short); H = Math.round(W / ar); }
   const k = Math.min(innerWidth / W, innerHeight / H);
   const s = PIXEL ? Math.max(1, Math.floor(k)) : k;
   const r = PIXEL ? 1 : s * (devicePixelRatio || 1);
@@ -59,7 +60,7 @@ function fit() { // fills the window at any size and pixel ratio
   canvas.style.imageRendering = PIXEL ? 'pixelated' : 'auto';
   ctx.setTransform(r, 0, 0, r, 0, 0); ctx.imageSmoothingEnabled = !PIXEL; ctx.imageSmoothingQuality = 'high';
 }
-addEventListener('resize', fit); fit();
+addEventListener('resize', () => { fit(); drawFrame(); }); fit(); // redrawn at once, so turning a phone never flashes
 function clear(c) { ctx.fillStyle = c; ctx.fillRect(0, 0, W, H); }
 function text(s, x, y, size, c, align = 'center') {
   ctx.fillStyle = c; ctx.font = `bold ${size}px ${FONT}`; ctx.textAlign = align;
@@ -81,8 +82,8 @@ addEventListener('blur', () => { down.clear(); letGo(); });
 // Right side: an absolute track; the first finger keeps it. Elsewhere: tap = thumka, swipe = flip.
 let L = 0.35, leverPid = null, leverY = 0, usedTouch = false, notched = false;
 const gestures = new Map(); // pointer id -> where and when it went down
-const leverBox = () => { const top = H * (W > H ? 0.32 : 0.45), bot = H - 70; return { x: W - 78, top, bot, len: bot - top }; };
-const ICONS = () => [{ code: 'KeyP', x: W - 48, y: 132 }, { code: 'KeyM', x: W - 116, y: 132 }];
+const leverBox = () => { const len = Math.min(H * 0.46, 400), bot = H - (W > H ? 74 : 170), top = bot - len; return { x: W - 46, top, bot, len: bot - top }; };
+const ICONS = () => [{ code: 'KeyP', x: W - 40, y: 106 }, { code: 'KeyM', x: W - 98, y: 106 }];
 function letGo() { leverPid = null; gestures.clear(); }
 function at(e) { // window pixels to logical pixels
   const r = canvas.getBoundingClientRect();
@@ -93,9 +94,9 @@ addEventListener('pointerdown', e => {
   usedTouch = e.pointerType === 'touch';
   if (e.button > 0) return;
   const p = at(e), b = leverBox();
-  if (scene === 'play' || scene === 'pause') for (const i of ICONS()) if (Math.hypot(p.x - i.x, p.y - i.y) < 34) { hit.add(i.code); return; }
+  if (scene === 'play' || scene === 'pause') for (const i of ICONS()) if (Math.hypot(p.x - i.x, p.y - i.y) < 30) { hit.add(i.code); return; }
   if (scene !== 'play') { hit.add('Tap'); return; }
-  if (p.x > W - 200 && p.y > b.top - 60) {
+  if (p.x > W - 170 && p.y > b.top - 60) {
     if (leverPid === null) { leverPid = e.pointerId; leverY = p.y; }
   } else gestures.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.timeStamp, done: false });
 });
@@ -243,11 +244,11 @@ function drawSky() {
   ctx.globalAlpha = 1; drawCity();
 }
 function drawCity() { // two hazy layers behind the rooftops; they move less than what is near
-  const ground = H - 14 * view.s, rise = sy(0) - ground;
-  const far = ground + rise * 0.35 + 26; // temples, clock towers and palms
+  const ground = H - ground0(), rise = sy(0) - ground;
+  const far = ground + rise * 0.12 + 22; // temples, clock towers and palms
   if (far < H + 160) for (let i = Math.floor(view.x * view.s * 0.25 / 170) - 1, o = view.x * view.s * 0.25; i * 170 - o < W + 170; i++)
     sprite('landmark', [0, 3, 1, 3, 2, 3][mod(i * 5 + Math.floor(i / 6), 6)], i * 170 - o + hash(i) * 60, far + 14, 13 + hash(i + 4) * 4);
-  const mid = ground + rise * 0.55 + 14, u = 11, step = u * 10, o = view.x * view.s * 0.5;
+  const mid = ground + rise * 0.2 + 12, u = 11, step = u * 10, o = view.x * view.s * 0.5;
   if (mid < H + 60) for (let i = Math.floor(o / step) - 1; i * step - o < W + step; i++) {
     const y = mid - hash(i + 70) * 26, x = i * step - o; ctx.fillStyle = '#cfd0cb'; ctx.fillRect(x - step / 2, y + 7 * u, step, H);
     sprite('houseFar', Math.floor(hash(i + 31) * 6), x, y + 7.2 * u, u);
@@ -264,8 +265,13 @@ function drawWind(R) { // streaks ride the wind; a gust front shows as a band of
     const len = 26 * f * f + 12; ctx.beginPath(); ctx.moveTo(x - len, y + 2); ctx.bezierCurveTo(x - len * 0.6, y - 6, x - len * 0.3, y + 5, x, y); ctx.stroke();
   }
 }
+const ground0 = () => W > H ? 104 : Math.round(H * 0.2); // the flyers' hands sit this far above the bottom edge, at the lowest view
 const HOUSE = 25; // metres of roof each house covers
 const flyerH = () => SIM.clamp(view.s * 6.4, 46, 78), flyerFeet = h => sy(0) + 0.677 * h; // the rules start the string at the hand
+function storeys(look, x, y, u) { // more floors below the painted two, down to the bottom edge
+  const a = ART.house, k = u / a.ppu, f = 3.36 * a.ppu; if (!a.im.naturalWidth) return;
+  for (y -= 2 * k; y < H; y += f * k) ctx.drawImage(a.im, (look % a.cols) * a.w, (Math.floor(look / a.cols) + 1) * a.h - f, a.w, f, x - a.ox * k, y, a.w * k, f * k + 1);
+}
 function drawRoofs(R) {
   const u = view.s * HOUSE / 10, fh = flyerH(), feet = flyerFeet(fh), T = feet + 0.35 * u, cheer = !!R.outcome, ch = SIM.clamp(view.s * 5, 34, 60);
   if (T - 4 * u > H) return;
@@ -273,7 +279,7 @@ function drawRoofs(R) {
     const x = sx(i * HOUSE + 12.5), w = u * 10, mine = R.kites.filter(k => Math.abs(sx(k.ax) - x) < w / 2);
     if (x + w / 2 < 0) continue;
     const top = T - (mine.length ? 0 : hash(i + 5) * 0.8 * u), look = mod(i * 5 + 1, 6), ground = top + 7.2 * u;
-    sprite('house', look, x, ground, u);
+    storeys(look, x, ground, u); sprite('house', look, x, ground, u);
     for (let j = 0; j < 3; j++) {
       const id = i * 3 + j, px = x + w * (-0.31 + j * 0.31 + (hash(id) - 0.5) * 0.12);
       if (R.kites.some(k => Math.abs(sx(k.ax) - px) < fh * 0.75)) continue;
@@ -322,7 +328,8 @@ function drawWorld() {
   ctx.save(); if (shake > 0 && !CALM) ctx.translate((fx() - 0.5) * shake, (fx() - 0.5) * shake);
   drawWind(R); drawRoofs(R);
   if (scene === 'over' || scene === 'results') { ctx.restore(); return; } // the end screens show only the sky and the crowd
-  for (const d of R.debris) { ropePath(d.pts); ctx.strokeStyle = SKIN[d.id].string; ctx.lineWidth = 3; ctx.stroke(); }
+  for (const d of R.debris) { ctx.globalAlpha = SIM.clamp(1.6 - state.cutT * 0.6, 0, 1); ropePath(d.pts); ctx.strokeStyle = SKIN[d.id].string; ctx.lineWidth = 3; ctx.stroke(); }
+  ctx.globalAlpha = 1;
   for (const k of [R.kites[1], R.kites[0]]) if (k.attached) drawString(k, SKIN[k.id]);
   const c = R.pench.crossings[0];
   if (c) { // the strings' bite: brighter as one side saws faster
@@ -331,15 +338,16 @@ function drawWorld() {
   }
   for (const k of [R.kites[1], R.kites[0]]) {
     if (k.free > 5) continue;
-    const x = sx(lerp(k.px, k.x, blend)), y = sy(lerp(k.py, k.y, blend)), hd = lerp(k.phd, k.hd, blend), size = SIM.clamp(view.s * 4.6, 36, 54);
-    if (k.id === 0 && k.attached) { // where the nose points: what a pull will do
-      const loose = 1 - k.tension, c = Math.cos(hd * SIM.RAD), s = -Math.sin(hd * SIM.RAD), r = size * 1.15, len = 62;
+    const x = sx(lerp(k.px, k.x, blend)), y = sy(lerp(k.py, k.y, blend)), hd = lerp(k.phd, k.hd, blend), size = SIM.clamp(view.s * 5.2, 40, 68);
+    if (k.id === 0 && k.attached && !R.outcome) { // where the nose points: what a pull will do
+      const loose = 1 - k.tension, c = Math.cos(hd * SIM.RAD), s = -Math.sin(hd * SIM.RAD), r = size * (k.strain < 15 ? 1.15 : 1.6), len = 54;
       ctx.strokeStyle = INK; ctx.fillStyle = INK; ctx.globalAlpha = 0.45 + 0.45 * loose; ctx.lineWidth = 4; ctx.setLineDash([9, 8]);
       ctx.beginPath(); ctx.moveTo(x + c * r, y + s * r); ctx.lineTo(x + c * (r + len), y + s * (r + len)); ctx.stroke(); ctx.setLineDash([]);
       ctx.save(); ctx.translate(x + c * (r + len + 8), y + s * (r + len + 8)); ctx.rotate(Math.atan2(s, c));
       ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-7, 9); ctx.lineTo(-7, -9); ctx.closePath(); ctx.fill(); ctx.restore(); ctx.globalAlpha = 1;
     }
     drawKite(x, y, hd, SKIN[k.id], size, Math.sin(state.clock * 11 + k.id) * 0.03 * (1 + k.tension));
+    if (k.id === 0 && k.attached && !R.outcome) drawStrain(k, x, y, size * 1.42);
   }
   ctx.lineCap = 'round';
   for (const p of sparks) {
@@ -352,7 +360,7 @@ function drawWorld() {
     ctx.beginPath(); ctx.arc(sx(R.outcome.x), sy(R.outcome.y), 20 + 240 * Math.sqrt(t), 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
   }
   if (c) { // both strings' health, right at the crossing
-    const near = R.kites.some(k => Math.hypot(sx(k.x) - sx(c.x), sy(k.y) - sy(c.y)) < 90), x = sx(c.x), y = Math.max(170, sy(c.y) - (near ? 150 : 66)); // clear of a kite close by
+    const near = R.kites.some(k => Math.hypot(sx(k.x) - sx(c.x), sy(k.y) - sy(c.y)) < 90), x = sx(c.x), y = near ? Math.min(H - 150, sy(c.y) + 46) : Math.max(120, sy(c.y) - 66); // a kite close by: go below, along the strings
     R.kites.forEach((k, i) => { const on = R.pench.loser === i; bar(x - 48, y + i * 21 + (on && !CALM ? (fx() - 0.5) * 3 : 0), 96, 12, k.health / 100, on ? RED : SKIN[i].main); });
   }
   for (const p of popups) { ctx.globalAlpha = Math.min(1, p.life); label(p.s, sx(p.x), sy(p.y) - 70 - (1.6 - p.life) * 24, 30, INK); }
@@ -381,72 +389,75 @@ function display(s, x, y, size, c, shade) { // big words, cut from two sheets of
 }
 function panel(x, y, w, h) { ctx.fillStyle = 'rgba(255,246,226,.95)'; ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.beginPath(); ctx.roundRect(x, y, w, h, 12); ctx.fill(); ctx.stroke(); }
 function plate(x, y, w, h, side, c) { // a name plate with a swallow tail in the kite's colour, like a flag
-  const X = v => side ? x + w - v : x + v; ctx.lineJoin = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = 3;
-  ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(X(w - 34), y + 7); ctx.lineTo(X(w + 16), y + 7); ctx.lineTo(X(w), y + h / 2); ctx.lineTo(X(w + 16), y + h - 7); ctx.lineTo(X(w - 34), y + h - 7); ctx.closePath(); ctx.fill(); ctx.stroke();
+  const X = v => side ? x + w - v : x + v; ctx.lineJoin = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
+  ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(X(w - 24), y + 6); ctx.lineTo(X(w + 13), y + 6); ctx.lineTo(X(w), y + h / 2); ctx.lineTo(X(w + 13), y + h - 6); ctx.lineTo(X(w - 24), y + h - 6); ctx.closePath(); ctx.fill(); ctx.stroke();
   panel(x, y, w, h);
 }
-function drawHUD() {
-  const R = state.R, wide = W > H, pw = wide ? 320 : 226;
+function drawHUD() { // thin strips along the edges: the sky is for the kites
+  const R = state.R, wide = W > H, pw = wide ? 268 : 218, ph = 58;
   R.kites.forEach((k, i) => {
-    const x = i ? W - pw - 18 : 18, skin = SKIN[i], tx = i ? x + 16 : x + 78, bw = pw - 94;
-    plate(x, 16, pw, 76, i, skin.main); sprite(skin.kite, state.clock * 8, i ? x + pw - 38 : x + 38, 54, 29, i ? 0.12 : -0.12);
-    text(skin.name, tx, 41, 27, INK, 'left');
+    const x = i ? W - pw - 14 : 14, skin = SKIN[i], tx = i ? x + 14 : x + 62, bw = pw - 76;
+    plate(x, 12, pw, ph, i, skin.main); sprite(skin.kite, state.clock * 8, i ? x + pw - 31 : x + 31, 41, 23, i ? 0.12 : -0.12);
+    text(skin.name, tx, 31, 24, INK, 'left');
     for (let n = 0; n < tune.wins_needed; n++) { // a small kite for each round won
-      const kx = tx + bw - 12 - n * 28; ctx.fillStyle = n < state.wins[i] ? skin.second : '#dccfb6'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.moveTo(kx, 26); ctx.lineTo(kx + 11, 38); ctx.lineTo(kx, 52); ctx.lineTo(kx - 11, 38); ctx.closePath(); ctx.fill(); ctx.stroke();
+      const kx = tx + bw - 10 - n * 24; ctx.fillStyle = n < state.wins[i] ? skin.second : '#dccfb6'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(kx, 20); ctx.lineTo(kx + 9, 30); ctx.lineTo(kx, 41); ctx.lineTo(kx - 9, 30); ctx.closePath(); ctx.fill(); ctx.stroke();
     }
-    bar(tx + 2, 64, bw - 4, 14, k.health / 100, skin.main);
+    bar(tx + 2, 49, bw - 4, 11, k.health / 100, skin.main);
   });
-  const w = SIM.wind(R, R.kites[0].x, R.kites[0].y); // the wind at your kite
-  const hy = wide ? 0 : 88; // a phone held upright has no room between the plates
-  label(`Round ${R.round}`, wide ? W / 2 : 70, 36 + hy, 30, INK); label(`Wind ${w.toFixed(0)} m/s`, wide ? W / 2 - 30 : 92, 76 + hy, 24, INK);
-  const ax = wide ? W / 2 + 54 : 176, ay = 76 + hy, al = 14 + w * 3; ctx.lineCap = 'round';
-  for (const [c, lw] of [[CREAM, 11], [INK, 5]]) { ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + al, ay); ctx.moveTo(ax + al - 9, ay - 9); ctx.lineTo(ax + al, ay); ctx.lineTo(ax + al - 9, ay + 9); ctx.stroke(); }
+  const w = SIM.wind(R, R.kites[0].x, R.kites[0].y), hx = wide ? W / 2 : 14, al = 12 + w * 2.6; // the wind at your kite
+  label(`Round ${R.round}`, wide ? hx - 12 : hx + 4, wide ? 40 : 96, 26, INK, wide ? 'right' : 'left');
+  label(`Wind ${w.toFixed(0)}`, wide ? hx + 12 : hx + 4, wide ? 40 : 128, 24, INK, 'left');
+  const ax = wide ? hx + 96 : hx + 88, ay = wide ? 40 : 128; ctx.lineCap = 'round';
+  for (const [c, lw] of [[CREAM, 10], [INK, 4.5]]) { ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + al, ay); ctx.moveTo(ax + al - 8, ay - 8); ctx.lineTo(ax + al, ay); ctx.lineTo(ax + al - 8, ay + 8); ctx.stroke(); }
   ICONS().forEach(drawIcon);
   drawLever(R.kites[0]);
-  const k = R.kites[0], by = H - 62, ring = (x, s, cd, max) => { // left thumb: thumka and flip, filling as they come back
-    const ready = cd <= 0, y = by + (ready ? 0 : 4); ctx.beginPath(); ctx.roundRect(x, by - 24, 190, 60, 16); ctx.fillStyle = INK; ctx.fill();
-    ctx.beginPath(); ctx.roundRect(x, y - 30, 190, 60, 16); ctx.fillStyle = '#dccfb6'; ctx.fill();
-    ctx.save(); ctx.clip(); ctx.fillStyle = ready ? '#ffc44d' : '#ffdf9c'; ctx.fillRect(x, y - 30, 190 * (1 - cd / max), 60); ctx.restore();
-    ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.beginPath(); ctx.roundRect(x, y - 30, 190, 60, 16); ctx.stroke(); text(s, x + 95, y, 25, INK);
+  const k = R.kites[0], by = H - 34, chip = (x, w, s, cd, max) => { // thumka and flip, filling as they come back
+    const ready = cd <= 0, y = by + (ready ? 0 : 3); ctx.beginPath(); ctx.roundRect(x, by - 16, w, 40, 11); ctx.fillStyle = INK; ctx.fill();
+    ctx.beginPath(); ctx.roundRect(x, y - 21, w, 40, 11); ctx.fillStyle = '#dccfb6'; ctx.fill();
+    ctx.save(); ctx.clip(); ctx.fillStyle = ready ? '#ffc44d' : '#ffdf9c'; ctx.fillRect(x, y - 21, w * (1 - cd / max), 40); ctx.restore();
+    ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.roundRect(x, y - 21, w, 40, 11); ctx.stroke(); text(s, x + w / 2, y - 1, 24, INK);
   };
-  ring(20, usedTouch ? 'Tap: thumka' : 'Space: thumka', k.thumkaCd, 30 * tune.thumka_cooldown);
-  ring(224, usedTouch ? 'Swipe: flip' : 'Q: flip', k.flipCd, 30 * tune.flip_cooldown);
+  chip(14, 180, usedTouch ? 'Tap: thumka' : 'Space: thumka', k.thumkaCd, 30 * tune.thumka_cooldown);
+  chip(202, usedTouch ? 132 : 90, usedTouch ? 'Swipe: flip' : 'Q: flip', k.flipCd, 30 * tune.flip_cooldown);
   const f = R.kites[1], X = sx(f.x), Y = sy(f.y); // the rival off screen: an arrow at the edge
   if (f.attached && (X < 0 || X > W || Y < 0 || Y > H)) {
-    const x = SIM.clamp(X, 50, W - 250), y = SIM.clamp(Y, 130, H - 130);
+    const x = SIM.clamp(X, 40, W - 130), y = SIM.clamp(Y, 110, H - 130);
     ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(Y - y, X - x)); ctx.fillStyle = RIVAL.main; ctx.strokeStyle = INK; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.moveTo(24, 0); ctx.lineTo(-14, 18); ctx.lineTo(-6, 0); ctx.lineTo(-14, -18); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
   }
 }
 function drawIcon(i) { // pause, go on, sound
-  panel(i.x - 27, i.y - 27, 54, 54); ctx.fillStyle = INK; ctx.strokeStyle = INK; ctx.lineWidth = 4; const { x, y } = i;
+  ctx.save(); ctx.translate(i.x, i.y); ctx.scale(0.86, 0.86); panel(-27, -27, 54, 54); ctx.fillStyle = INK; ctx.strokeStyle = INK; ctx.lineWidth = 4; const x = 0, y = 0;
   if (i.code === 'KeyP') {
     if (scene === 'pause') { ctx.beginPath(); ctx.moveTo(x - 8, y - 13); ctx.lineTo(x + 14, y); ctx.lineTo(x - 8, y + 13); ctx.closePath(); ctx.fill(); }
     else { ctx.fillRect(x - 11, y - 13, 8, 26); ctx.fillRect(x + 3, y - 13, 8, 26); }
-    return;
+    ctx.restore(); return;
   }
   ctx.beginPath(); ctx.moveTo(x - 15, y - 6); ctx.lineTo(x - 7, y - 6); ctx.lineTo(x + 2, y - 14); ctx.lineTo(x + 2, y + 14); ctx.lineTo(x - 7, y + 6); ctx.lineTo(x - 15, y + 6); ctx.closePath(); ctx.fill();
-  ctx.beginPath(); if (muted) { ctx.moveTo(x + 7, y - 7); ctx.lineTo(x + 17, y + 7); ctx.moveTo(x + 17, y - 7); ctx.lineTo(x + 7, y + 7); } else ctx.arc(x + 4, y, 11, -0.9, 0.9); ctx.stroke();
+  ctx.beginPath(); if (muted) { ctx.moveTo(x + 7, y - 7); ctx.lineTo(x + 17, y + 7); ctx.moveTo(x + 17, y - 7); ctx.lineTo(x + 7, y + 7); } else ctx.arc(x + 4, y, 11, -0.9, 0.9); ctx.stroke(); ctx.restore();
 }
 function drawLever(k) {
   const b = leverBox(), Y = v => b.bot - v * b.len, x = b.x;
-  ctx.lineJoin = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.fillStyle = '#a9662c'; // a wooden rail for the charkhi to ride
-  ctx.beginPath(); ctx.roundRect(x - 25, b.top - 20, 50, b.len + 40, 14); ctx.fill(); ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,226,170,.55)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x - 19, b.top - 6); ctx.lineTo(x - 19, b.bot + 6); ctx.moveTo(x + 19, b.top - 6); ctx.lineTo(x + 19, b.bot + 6); ctx.stroke();
-  ctx.save(); ctx.beginPath(); ctx.roundRect(x - 13, b.top, 26, b.len, 8); ctx.clip();
-  for (const [a, z, c] of [[0, 0.25, '#8fd0e6'], [0.25, 0.45, '#fff0c4'], [0.45, 1, '#ffb52e']]) { ctx.fillStyle = c; ctx.fillRect(x - 13, Y(z), 26, (z - a) * b.len); }
-  ctx.restore(); ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.roundRect(x - 13, b.top, 26, b.len, 8); ctx.stroke();
-  ctx.fillStyle = INK; ctx.fillRect(x - 13, Y(0.25) - 1.5, 26, 3); ctx.fillRect(x - 13, Y(0.45) - 1.5, 26, 3); ctx.fillRect(x - 8, Y(0.35) - 1.5, 16, 3);
-  const zone = L < 0.25 ? 0 : L <= 0.45 ? 1 : 2;
-  [['Dheel', 0.12], ['Hold', 0.35], ['Khench', 0.74]].forEach(([s, v], i) => label(s, x - 82, Y(v), i === zone ? 31 : 24, i === zone ? INK : '#5d4a5f', 'right'));
-  const X = x - 54, h = b.len; // strain, beside the lever
-  ctx.fillStyle = INK; ctx.beginPath(); ctx.roundRect(X - 10, b.top - 3, 20, h + 6, 9); ctx.fill(); ctx.save(); ctx.beginPath(); ctx.roundRect(X - 7, b.top, 14, h, 6); ctx.clip(); ctx.fillStyle = '#e9dcc3'; ctx.fillRect(X - 7, b.top, 14, h);
-  ctx.fillStyle = k.strain >= 80 ? (Math.floor(state.clock * 10) % 2 ? RED : '#ff7a63') : '#e0622e'; ctx.fillRect(X - 7, b.bot - h * k.strain / 100, 14, h * k.strain / 100); ctx.restore();
-  ctx.fillStyle = INK; ctx.fillRect(X - 10, b.bot - h * 0.8 - 1.5, 20, 3);
-  label('Strain', X + 10, b.top - 38, 24, k.strain >= 80 ? RED : INK, 'right');
-  drawSpool(x, Y(L), 27, state.slide[0] * 0.25);
-  label(`Line ${k.line.toFixed(0)} of 150 m`, W - 22, H - 19, 24, INK, 'right');
+  ctx.lineJoin = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.fillStyle = '#a9662c'; // a wooden rail for the charkhi to ride
+  ctx.beginPath(); ctx.roundRect(x - 15, b.top - 12, 30, b.len + 24, 11); ctx.fill(); ctx.stroke();
+  ctx.save(); ctx.beginPath(); ctx.roundRect(x - 8, b.top - 4, 16, b.len + 8, 6); ctx.clip();
+  for (const [a, z, c] of [[-0.05, 0.25, '#8fd0e6'], [0.25, 0.45, '#fff0c4'], [0.45, 1.05, '#ffb52e']]) { ctx.fillStyle = c; ctx.fillRect(x - 8, Y(z), 16, (z - a) * b.len); }
+  ctx.fillStyle = INK; ctx.fillRect(x - 8, Y(0.25) - 1.5, 16, 3); ctx.fillRect(x - 8, Y(0.45) - 1.5, 16, 3); ctx.restore();
+  ctx.strokeStyle = INK; ctx.beginPath(); ctx.roundRect(x - 8, b.top - 4, 16, b.len + 8, 6); ctx.stroke();
+  drawSpool(x, Y(L), 21, state.slide[0] * 0.25);
+  label(L < 0.25 ? 'Dheel' : L <= 0.45 ? 'Hold' : 'Khench', x - 48, Y(L), 28, INK, 'right'); // the word rides with the charkhi
+  label(`${k.line.toFixed(0)} of 150 m`, W - 14, H - 24, 24, INK, 'right');
+}
+function drawStrain(k, x, y, r) { // round your kite, where you are already looking; it shows only when it matters
+  if (k.strain < 15) return;
+  const hot = k.strain >= 80, a0 = Math.PI * 0.75, sweep = Math.PI * 1.5, end = a0 + sweep * k.strain / 100; ctx.lineCap = 'round';
+  ctx.globalAlpha = SIM.clamp((k.strain - 15) / 20, 0, 1);
+  ctx.strokeStyle = INK; ctx.lineWidth = 13; ctx.beginPath(); ctx.arc(x, y, r, a0, a0 + sweep); ctx.stroke();
+  ctx.strokeStyle = CREAM; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(x, y, r, a0, a0 + sweep); ctx.stroke();
+  ctx.strokeStyle = hot ? (Math.floor(state.clock * 10) % 2 ? RED : '#ff7a63') : '#e0622e'; ctx.beginPath(); ctx.arc(x, y, r, a0, end); ctx.stroke();
+  const m = a0 + sweep * 0.8; ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.lineCap = 'butt'; ctx.beginPath(); ctx.moveTo(x + Math.cos(m) * (r - 7), y + Math.sin(m) * (r - 7)); ctx.lineTo(x + Math.cos(m) * (r + 7), y + Math.sin(m) * (r + 7)); ctx.stroke();
+  if (hot) label('Ease off!', x, y + r + 8, 26, RED); ctx.globalAlpha = 1;
 }
 // Teaching: one line at a time, each gone once it is done.
 const LESSONS = [
@@ -468,8 +479,9 @@ function hint() {
   else if (state.lesson < LESSONS.length) s = LESSONS[state.lesson].s();
   else if (R.pench.crossings.length) s = R.pench.loser === 0 ? 'You are losing the saw: change what you are doing' : R.pench.loser === 1 ? (R.pench.upar ? 'Winning, with a bonus from above' : 'You are winning the saw') : 'Evenly matched';
   if (!s) return;
-  ctx.font = `bold 26px ${FONT}`; const lines = wrapText(s, W - (W > H ? 460 : 100)), w = Math.max(...lines.map(l => ctx.measureText(l).width)) + 40, y = W > H ? 112 : 222;
-  panel(W / 2 - w / 2, y, w, 20 + lines.length * 32); lines.forEach((l, i) => text(l, W / 2, y + 27 + i * 32, 26, hot ? RED : INK));
+  const wide = W > H, left = wide ? 320 : 14, room = wide ? W - left - 170 : W - 150; ctx.font = `bold 24px ${FONT}`;
+  const lines = wrapText(s, room - 32), w = Math.max(...lines.map(l => ctx.measureText(l).width)) + 32, h = 14 + lines.length * 28, y = wide ? H - 13 - h : H - 66 - h, x = wide ? left + (room - w) / 2 : left;
+  panel(x, y, w, h); lines.forEach((l, i) => text(l, x + w / 2, y + 21 + i * 28, 24, hot ? RED : INK));
 }
 
 // ---- Scenes -------------------------------------------------------------------------------------
@@ -479,7 +491,7 @@ function startRound(round) {
   seed = Number(params.get('seed')) || CONFIG.seed;
   state.R = SIM.newRound(round, seed + state.match * 101 + state.draws * 13);
   state.half = 0; state.cutT = 0; state.thumka = state.flip = false; L = 0.35; sparks = []; popups = []; scraps = []; shake = 0;
-  cam.x = cam.px = 92; cam.y = cam.py = 34; cam.s = cam.ps = W > H ? 9 : 6;
+  cam.s = cam.ps = W > H ? 11 : 7; cam.x = cam.px = 88; cam.y = cam.py = (H / 2 - ground0()) / cam.s;
   streaks = []; for (let i = 0; i < 70; i++) streaks.push({ x: fx() * SIM.SKY_W, y: 4 + fx() * SIM.SKY_H });
 }
 function reset() {
@@ -490,18 +502,20 @@ function reset() {
   };
   startRound(1);
 }
-function follow() { // keep both kites and the fight in view, yours first
-  const R = state.R, a = R.kites[0], b = R.kites[1], wide = W > H;
+function follow() { // close on the two kites and the fight; the rooftops fall away as they climb
+  const R = state.R, a = R.kites[0], b = R.kites[1], wide = W > H, c = R.pench.crossings[0];
   let x0 = a.x, x1 = a.x, y0 = a.y, y1 = a.y;
   const add = (x, y) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); };
-  if (R.outcome) add(R.outcome.x, R.outcome.y);
+  if (R.outcome) add(R.outcome.x, R.outcome.y); else if (c) add(c.x, c.y);
   if (b.free < 1.5) add(b.x, b.y);
-  add(a.ax, Math.min(a.y, 14));
-  const padX = 13, padY = 15, side = wide ? 190 : 120;
-  const s = SIM.clamp(Math.min((W - side) / (x1 - x0 + padX * 2), (H - 150) / (y1 - y0 + padY * 2)), wide ? 5 : 3.6, 11);
-  const cy = Math.max((y0 + y1) / 2 + 40 / s, H / 2 / s - 14), cx = (x0 + x1) / 2 + side / 2.4 / s;
+  const top = 130, right = 110, below = 18, above = 7, side = 14; // px kept for panels; metres of air round the kites, most of it below, where the strings are
+  const s = SIM.clamp(Math.min((W - right) / (x1 - x0 + side * 2), (H - top) / (y1 - y0 + below + above)), wide ? 6 : 4.6, wide ? 12.5 : 10);
+  let cx = (x0 + x1) / 2 + right / 2 / s, cy = (y0 - below + y1 + above) / 2 + top / 2 / s;
+  cx = SIM.clamp(cx, a.x - (W / 2 - right - 90) / s, a.x + (W / 2 - 90) / s); // too far apart for one view: yours stays in it
+  cy = SIM.clamp(cy, a.y - (H / 2 - top - 60) / s, a.y + (H / 2 - 120) / s);
+  cy = Math.max(cy, (H / 2 - ground0()) / s);
   cam.px = cam.x; cam.py = cam.y; cam.ps = cam.s;
-  cam.s += (s - cam.s) * 0.035; cam.x += (cx - cam.x) * 0.06; cam.y += (cy - cam.y) * 0.06;
+  cam.s += (s - cam.s) * 0.03; cam.x += (cx - cam.x) * 0.06; cam.y += (cy - cam.y) * 0.06;
 }
 function effects(R, dt) { // sparks and popups: drawn from the rules, never changing them
   const P = R.pench, c = P.crossings[0];
@@ -617,9 +631,9 @@ const scenes = {
     draw() {
       drawWorld(); drawHUD(); hint(); const O = state.R.outcome; if (!O) return;
       const pop = 0.6 + 0.4 * Math.min(1, state.cutT * 5), won = O.winner === 0;
-      ctx.save(); ctx.translate(W / 2, H * 0.36); ctx.rotate(-0.05); ctx.scale(pop, pop);
-      if (won) display('Bo-kaata!', 0, 0, W > H ? 150 : 118, RIVAL.second, YOU.main); else label(O.winner === 1 ? 'Your string is gone' : 'Both cut!', 0, 0, 66, INK); ctx.restore();
-      label(won && O.why === 'strain' ? 'The rival pulled too hard' : O.how, W / 2, H * 0.36 + (won ? 110 : 78), 36, INK);
+      ctx.save(); ctx.translate(W / 2, H * 0.24); ctx.rotate(-0.05); ctx.scale(pop, pop);
+      if (won) display('Bo-kaata!', 0, 0, W > H ? 132 : 110, RIVAL.second, YOU.main); else label(O.winner === 1 ? 'Your string is gone' : 'Both cut!', 0, 0, 66, INK); ctx.restore();
+      label(won && O.why === 'strain' ? 'The rival pulled too hard' : O.how, W / 2, H * 0.24 + (won ? 104 : 72), 34, INK);
     },
   },
   pause: {
