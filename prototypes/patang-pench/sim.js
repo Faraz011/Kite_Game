@@ -1,0 +1,324 @@
+// PROTOTYPE - NOT FOR PRODUCTION
+// Question: Does spin-and-pull feel good on a phone, and is out-sliding a bot's string fun?
+// Date: 2026-12-19
+// The rules only: no drawing, sound, clock or input devices. One SIM.tick is 1/30 s and runs in
+// the order of design/gdd/simulation-core.md: wind, lever, string, flight, rope, pench, match.
+// Metres; x grows downwind (right), y is height above the rooftop line. Angles in degrees.
+'use strict';
+window.SIM = (() => {
+  const T = new Proxy({}, { get: (_, k) => CONFIG[k].value });
+  const DT = 1 / 30, N = 12, SEGS = N - 1;
+  const SKY_W = 200, SKY_H = 120, FLOOR = 3, LINE_MIN = 10, LINE_MAX = 150, CAP = 100;
+  const WIND_CAP = 15, HEIGHT_GAIN = 2, DRIFT_AMP = 0.2, DRIFT_PERIOD = 20, LULL = 0.6, FRONT = 20;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const smooth = f => { f = clamp(f, 0, 1); return f * f * (3 - 2 * f); };
+  const RAD = Math.PI / 180;
+  const wrap = a => ((a % 360) + 360) % 360;
+  const diff = (a, b) => wrap(a - b + 180) - 180; // shortest signed turn from b to a
+  const ticks = s => Math.round(s * 30);
+
+  // One random stream per system, its state a plain number.
+  function draw(st) {
+    st.s = (st.s + 0x6D2B79F5) | 0;
+    let t = Math.imul(st.s ^ (st.s >>> 15), st.s | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  const hash = (seed, i) => draw({ s: Math.imul(seed ^ (i * 374761393), 668265263) }) * 2 - 1;
+
+  // ---- Wind -------------------------------------------------------------------------------
+  function schedule(w, t) {
+    while (w.next < t + 20) {
+      const lull = draw(w.rng) < T.lull_chance;
+      w.events.push({ start: w.next, lull, peak: 0.3 + 0.3 * draw(w.rng), hold: 3 + 2 * draw(w.rng) });
+      w.next += T.gust_gap_min + (T.gust_gap_max - T.gust_gap_min) * draw(w.rng);
+    }
+    while (w.events.length && w.events[0].start < t - 25) w.events.shift();
+  }
+  function eventFactor(w, x, t) {
+    for (const e of w.events) {
+      const a = t - e.start - clamp(x, 0, SKY_W) / FRONT;
+      if (a < 0) continue;
+      if (e.lull) {
+        if (a < 0.75 + e.hold) return 1 - LULL * smooth(a / 0.75);
+        if (a < 1.75 + e.hold) return 1 - LULL * (1 - smooth(a - 0.75 - e.hold));
+      } else {
+        if (a < 2.5) return 1 + e.peak * smooth(a / 1.5);
+        if (a < 4.5) return 1 + e.peak * (1 - smooth((a - 2.5) / 2));
+      }
+    }
+    return 1;
+  }
+  function wind(R, x, y) {
+    const t = R.tick * DT, u = t / DRIFT_PERIOD, i = Math.floor(u);
+    const a = hash(R.wind.seed, i), b = hash(R.wind.seed, i + 1);
+    const drift = 1 + DRIFT_AMP * (a + (b - a) * smooth(u - i));
+    const h = 1 + (HEIGHT_GAIN - 1) * clamp(y / SKY_H, 0, 1);
+    return Math.min(WIND_CAP, T.base_wind * drift * h * eventFactor(R.wind, x, t));
+  }
+
+  // ---- A round ------------------------------------------------------------------------------
+  function makeKite(id, ax) {
+    const y = T.launch_line, pts = [];
+    for (let i = 0; i < N; i++) pts.push({ x: ax, y: y * i / SEGS, px: ax, py: y * i / SEGS });
+    return {
+      id, ax, x: ax, y, px: ax, py: y, vx: 0, vy: 0, hd: 90, phd: 90, spin: id ? 1 : -1,
+      burst: 0, thumkaCd: 0, flipCd: 0, thumkaWait: 0, zone: 'hold', pull: 0, lever: 35,
+      line: T.launch_line, lineSpeed: 0, tension: 1, strain: 0, warned: false,
+      health: 100, slide: 0, attached: true, free: 0, lost: false, reelT: 0, payT: 0, pts,
+    };
+  }
+  function newRound(round, seed) {
+    const base = Math.imul(seed, 7919) + round * 104729;
+    const R = {
+      round, tick: 0,
+      wind: { seed: base | 0, rng: { s: (base ^ 0x51ab) | 0 }, next: 5, events: [] },
+      kites: [makeKite(0, 70), makeKite(1, 70 + T.anchor_gap)],
+      pench: { on: false, gap: 99, crossings: [], crossedLast: false, dealt: [0, 0], loser: -1, upar: false, time: 0 },
+      bot: { rng: { s: (base ^ 0x3c6e) | 0 }, q: [], lever: 35, mode: 'seek', modeT: 0, err: 0, tx: 130, ty: 45, roamT: 0, tac: '', tacT: 0, limit: 85 },
+      debris: [], outcome: null, events: [],
+    };
+    schedule(R.wind, 0);
+    return R;
+  }
+
+  // ---- Step 3: lever ----------------------------------------------------------------------
+  function leverStep(R, k, inp) {
+    k.lever = inp.lever;
+    k.zone = inp.lever < 25 ? 'dheel' : inp.lever <= 45 ? 'hold' : 'khench';
+    k.pull = k.zone === 'khench' ? T.pull_floor + (1 - T.pull_floor) * (inp.lever - 45) / 55 : 0;
+    k.thumkaCd = Math.max(0, k.thumkaCd - 1); k.flipCd = Math.max(0, k.flipCd - 1);
+    k.thumkaWait = inp.thumka ? 5 : Math.max(0, k.thumkaWait - 1);
+    k.thumkaNow = false;
+    if (k.thumkaWait > 0 && k.thumkaCd === 0) {
+      k.thumkaNow = true; k.thumkaWait = 0; k.thumkaCd = ticks(T.thumka_cooldown);
+      R.events.push({ type: 'thumka', id: k.id });
+    }
+    if (inp.flip && k.flipCd === 0) {
+      k.spin = -k.spin; k.flipCd = ticks(T.flip_cooldown); R.events.push({ type: 'flip', id: k.id });
+    }
+  }
+  // ---- Step 4: line, tension, strain --------------------------------------------------------
+  function stringStep(R, k) {
+    const rate = k.zone === 'dheel' ? T.dheel_rate : k.zone === 'khench' ? -T.reel_max * k.pull : 0;
+    const was = k.line;
+    k.line = clamp(k.line + rate * DT, LINE_MIN, LINE_MAX);
+    k.lineSpeed = (k.line - was) / DT;
+    const slack = k.line - Math.hypot(k.x - k.ax, k.y);
+    k.tension = clamp(1 - slack / T.slack_band, 0, 1);
+    let d = k.zone === 'khench' ? T.strain_rate * k.pull * k.tension * wind(R, k.x, k.y) / T.base_wind
+      : k.zone === 'hold' ? -T.hold_recover : -T.dheel_recover;
+    k.strain = clamp(k.strain + d * DT + (k.thumkaNow ? T.thumka_strain : 0), 0, CAP);
+    const warn = k.strain >= 0.8 * CAP;
+    if (warn && !k.warned) R.events.push({ type: 'warn', id: k.id });
+    k.warned = warn;
+    if (k.strain >= CAP) k.lost = 'strain';
+    const n = 1 / 30;
+    k.reelT = clamp(k.reelT + (k.lineSpeed < -0.1 ? DT : -DT * n), 0, 1);
+    k.payT = clamp(k.payT + (k.lineSpeed > 0.1 ? DT : -DT * n), 0, 1);
+    if (k.lineSpeed < -0.1) k.payT = Math.max(0, k.payT - DT * 2);
+    if (k.lineSpeed > 0.1) k.reelT = Math.max(0, k.reelT - DT * 2);
+  }
+  // ---- Step 5: flight -----------------------------------------------------------------------
+  function flightStep(R, k) {
+    k.px = k.x; k.py = k.y; k.phd = k.hd;
+    const w = wind(R, k.x, k.y);
+    let tx, ty;
+    if (k.attached) {
+      if (k.thumkaNow) k.burst = 9;
+      const bursting = k.burst > 0;
+      const grip = k.pull > 0 ? Math.max(k.tension, T.pull_grip) : k.tension; // a pull bites even on a slack line
+      if (bursting) k.burst--;
+      else k.hd += k.spin * T.spin_rate * (1 - grip) * DT;
+      const s = T.surge_speed * k.pull * grip + (bursting ? T.thumka_burst : 0);
+      tx = s * Math.cos(k.hd * RAD) + T.drift_factor * w;
+      ty = s * Math.sin(k.hd * RAD) + T.lift_factor * w * k.tension - T.sink_speed;
+    } else {
+      k.free += DT; k.hd += 70 * DT; tx = T.drift_factor * w; ty = -T.sink_speed * 1.6;
+    }
+    k.vx += (tx - k.vx) * T.response; k.vy += (ty - k.vy) * T.response;
+    k.x += k.vx * DT; k.y += k.vy * DT;
+    if (k.attached) {
+      const dx = k.x - k.ax, d = Math.hypot(dx, k.y);
+      if (d > k.line) {
+        const ux = dx / d, uy = k.y / d, out = Math.max(0, k.vx * ux + k.vy * uy);
+        k.x = k.ax + ux * k.line; k.y = uy * k.line; k.vx -= out * ux; k.vy -= out * uy;
+      }
+      if (k.x < 0) { k.x = 0; k.vx = Math.max(0, k.vx); }
+      if (k.x > SKY_W) { k.x = SKY_W; k.vx = Math.min(0, k.vx); }
+      if (k.y > SKY_H) { k.y = SKY_H; k.vy = Math.min(0, k.vy); }
+    }
+    if (k.y < FLOOR) { k.y = FLOOR; k.vy = Math.max(0, k.vy); }
+  }
+  // ---- Step 6: rope ------------------------------------------------------------------------
+  function ropeMove(R, pts, from, to) {
+    for (let i = from; i <= to; i++) {
+      const p = pts[i], vx = (p.x - p.px) * 0.98, vy = (p.y - p.py) * 0.98;
+      p.px = p.x; p.py = p.y;
+      p.x += vx + 0.3 * wind(R, p.x, p.y) * DT * DT; p.y += vy - 4 * DT * DT;
+    }
+  }
+  function ropePass(pts, seg, pinA, pinB) {
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1e-6;
+      const fa = pinA && i === 0, fb = pinB && i === pts.length - 2;
+      if (fa && fb) continue;
+      const e = (d - seg) / d, wa = fa ? 0 : fb ? 1 : 0.5, wb = 1 - wa;
+      a.x += dx * e * wa; a.y += dy * e * wa; b.x -= dx * e * wb; b.y -= dy * e * wb;
+    }
+  }
+  function ropeStep(R, k) {
+    const e = k.pts[SEGS]; e.px = e.x; e.py = e.y; e.x = k.x; e.y = k.y;
+    ropeMove(R, k.pts, 1, SEGS - 1);
+    for (let i = 0; i < 4; i++) ropePass(k.pts, k.line / SEGS, true, true);
+    for (const p of k.pts) if (p.y < 0) p.y = 0;
+  }
+  // ---- Step 7: pench and cut -----------------------------------------------------------------
+  function findCrossings(a, b) {
+    const out = [];
+    for (let i = 0; i < SEGS; i++) for (let j = 0; j < SEGS; j++) {
+      const p = a.pts[i], p2 = a.pts[i + 1], q = b.pts[j], q2 = b.pts[j + 1];
+      const rx = p2.x - p.x, ry = p2.y - p.y, sx = q2.x - q.x, sy = q2.y - q.y, den = rx * sy - ry * sx;
+      if (Math.abs(den) < 1e-9) continue;
+      const u = ((q.x - p.x) * sy - (q.y - p.y) * sx) / den, v = ((q.x - p.x) * ry - (q.y - p.y) * rx) / den;
+      if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+      const x = p.x + rx * u, y = p.y + ry * u;
+      if (y < FLOOR || out.some(c => Math.hypot(c.x - x, c.y - y) < 3)) continue;
+      out.push({ x, y });
+    }
+    return out;
+  }
+  const slideOf = k => Math.abs(k.lineSpeed) + T.slide_drag * Math.hypot(k.vx, k.vy) * k.tension;
+  function penchStep(R) {
+    const P = R.pench, [a, b] = R.kites;
+    a.slide = slideOf(a); b.slide = slideOf(b);
+    P.crossedLast = P.crossings.length > 0;
+    P.crossings = findCrossings(a, b); P.loser = -1; P.edge = 0; P.upar = false;
+    if (!P.crossings.length) {
+      P.gap += DT;
+      if (P.on && P.gap > 0.5) {
+        P.on = false;
+        const worst = a.health < b.health ? 0 : 1;
+        if (P.dealt[1 - worst] > 3) R.events.push({ type: 'escape', id: worst });
+        P.dealt = [0, 0]; P.time = 0;
+      }
+      return;
+    }
+    if (!P.on) { P.on = true; P.time = 0; R.events.push({ type: 'pench' }); }
+    P.gap = 0; P.time += DT;
+    const edge = a.slide - b.slide;
+    if (R.tick < ticks(T.launch_protect) || Math.abs(edge) < T.edge_min) return;
+    const win = edge > 0 ? a : b, lose = edge > 0 ? b : a;
+    P.loser = lose.id; P.edge = Math.abs(edge); P.upar = win.y - lose.y >= T.upar_height;
+    const dmg = T.damage_rate * P.edge * DT * (P.upar ? T.upar_bonus : 1)
+      * Math.min(P.crossings.length, T.crossings_max);
+    lose.health = Math.max(0, lose.health - dmg); P.dealt[win.id] += dmg;
+    if (lose.health <= 0) lose.lost = lose.lost || 'cut';
+  }
+  function strategy(k, upar) {
+    const how = k.payT > k.reelT ? 'dheel' : k.reelT > 0.1 ? 'khench' : 'a firm hold';
+    return how + (upar ? ' from above' : '');
+  }
+  function removeString(R, k, at) {
+    k.attached = false; k.tension = 0; k.pull = 0; k.lineSpeed = 0; k.slide = 0;
+    let cut = 6, best = Infinity; // the rope parts at the point nearest the crossing
+    if (at) k.pts.forEach((p, i) => {
+      const d = Math.hypot(p.x - at.x, p.y - at.y);
+      if (i > 0 && i < SEGS && d < best) { best = d; cut = i; }
+    });
+    const copy = p => ({ x: p.x, y: p.y, px: p.px, py: p.py }), seg = k.line / SEGS;
+    R.debris.push({ id: k.id, seg, pts: k.pts.slice(0, cut + 1).map(copy), pin: 'anchor' });
+    R.debris.push({ id: k.id, seg, pts: k.pts.slice(cut).map(copy), pin: 'kite' });
+  }
+  function settle(R) {
+    const lost = R.kites.filter(k => k.lost && k.attached);
+    if (!lost.length) return;
+    const P = R.pench, at = P.crossings[0] || null;
+    if (lost.length === 2) R.outcome = { winner: -1, how: 'Both strings gone', why: 'draw' };
+    else {
+      const k = lost[0], w = R.kites[1 - k.id];
+      R.outcome = k.lost === 'cut'
+        ? { winner: w.id, how: 'Cut by ' + strategy(w, P.upar), why: 'cut' }
+        : P.crossedLast ? { winner: w.id, how: 'Baited into an over-pull', why: 'bait' }
+          : { winner: w.id, how: 'Pulled too hard: the string snapped', why: 'strain' };
+    }
+    const k0 = lost[0], p = at || k0.pts[6];
+    R.outcome.x = p.x; R.outcome.y = p.y;
+    for (const k of lost) removeString(R, k, at);
+    P.crossings = []; P.on = false; P.loser = -1;
+    R.events.push({ type: 'cut', winner: R.outcome.winner, why: R.outcome.why });
+  }
+
+  // ---- Step 10: the rival. Sees only what a player sees, acts late, by the same lever ---------
+  function botInput(R) {
+    const B = R.bot, me = R.kites[1], foe = R.kites[0], t = R.tick * DT, P = R.pench;
+    const sharp = Math.pow(T.bot_sharpen, R.round - 1), delay = Math.max(2, ticks(T.bot_delay * sharp));
+    const rnd = () => draw(B.rng), want = { lever: 35, thumka: false, flip: false };
+    const rollLimit = () => { B.limit = P.crossings.length && rnd() < T.bot_overpull * sharp ? 130 : 62 + 26 * rnd(); };
+    if (P.crossings.length) {                         // in a pench: saw
+      if (!B.tac) { B.tac = rnd() < 0.35 ? 'hold' : rnd() < 0.5 ? 'khench' : 'dheel'; B.tacT = t; rollLimit(); }
+      if (t - B.tacT > 0.5 + delay * DT) {
+        B.tacT = t;
+        if (P.loser === 1 || B.tac === 'hold') B.tac = B.tac === 'khench' ? 'dheel' : 'khench';
+      }
+      if (B.tac === 'khench' && me.strain > B.limit) { B.tac = 'dheel'; B.tacT = t; rollLimit(); }
+      if (B.tac === 'dheel' && me.line > 140) { B.tac = 'khench'; B.tacT = t; }
+      want.lever = B.tac === 'khench' ? 100 : B.tac === 'dheel' ? 5 : 35;
+    } else {                                           // fly to a target point
+      if (P.gap > 0.5) B.tac = '';
+      const hunting = t > T.bot_hunt_at * sharp;
+      if (hunting && foe.attached) {                    // past the player's string, so its own lies across it
+        const q = foe.pts[7], qx = q.x - me.ax, qy = Math.max(q.y, 6), r = Math.hypot(qx, qy) || 1;
+        B.tx = q.x + 14 * qx / r; B.ty = qy + 14 * qy / r;
+      } else if (t > B.roamT) {
+        B.roamT = t + 5; B.tx = me.ax + 12 + 35 * rnd(); B.ty = 28 + 30 * rnd();
+      }
+      const tx = clamp(B.tx, 12, 188), ty = clamp(B.ty, 12, 108);
+      const dx = tx - me.x, dy = ty - me.y, d = Math.hypot(dx, dy);
+      const need = Math.hypot(tx - me.ax, ty), aim = Math.atan2(dy, dx) / RAD + B.err;
+      const turn = me.spin * T.spin_rate * (1 - me.tension);
+      const off = diff(aim, me.hd + turn * (delay + 3) * DT);
+      if (B.mode === 'go') {
+        const ease = Math.min(B.limit, 62); // out of a fight it never risks the string
+        want.lever = me.strain > ease ? 35 : clamp(55 + d * 3, 60, 100);
+        const now = Math.abs(diff(aim, me.hd));
+        if (d < 7 || now > 75 || me.strain > ease + 8 || t - B.modeT > 1.6 || me.line < need - 10) {
+          B.mode = 'seek'; B.modeT = t; B.err = (rnd() * 2 - 1) * T.bot_aim_error * sharp; rollLimit();
+        }
+      } else if (d < 7 && Math.abs(me.line - need) < 12) want.lever = 35;
+      else {
+        want.lever = 5;
+        const ahead = wrap(me.spin * diff(aim, me.hd)); // degrees still to turn this way round
+        if (ahead > 230 && me.flipCd === 0 && me.tension < 0.3) want.flip = true;
+        if ((Math.abs(off) < 22 && me.line > Math.min(need, 30) - 4) || me.line > need + 22) {
+          B.mode = 'go'; B.modeT = t; want.lever = 90; want.thumka = rnd() < 0.5 && me.strain < 40;
+        }
+      }
+    }
+    B.q.push(want);
+    const cmd = B.q.length > delay ? B.q.shift() : { lever: 35, thumka: false, flip: false };
+    while (B.q.length > delay) B.q.shift();
+    B.lever += clamp(cmd.lever - B.lever, -22, 22);
+    return { lever: Math.round(B.lever), thumka: cmd.thumka, flip: cmd.flip };
+  }
+
+  // ---- One tick ------------------------------------------------------------------------------
+  function tick(R, playerInput) {
+    R.tick++; R.events = [];
+    schedule(R.wind, R.tick * DT);
+    const rest = { lever: 35, thumka: false, flip: false };
+    const inputs = R.outcome ? [rest, rest] : [playerInput, botInput(R)];
+    for (const k of R.kites) if (k.attached) { leverStep(R, k, inputs[k.id]); stringStep(R, k); }
+    for (const k of R.kites) flightStep(R, k);
+    for (const k of R.kites) if (k.attached) ropeStep(R, k);
+    if (!R.outcome) { penchStep(R); settle(R); }
+    for (const d of R.debris) {
+      const n = d.pts.length - 1, k = R.kites[d.id];
+      ropeMove(R, d.pts, 0, n);
+      if (d.pin === 'anchor') { d.pts[0].x = k.ax; d.pts[0].y = 0; } else { d.pts[n].x = k.x; d.pts[n].y = k.y; }
+      for (let i = 0; i < 4; i++) ropePass(d.pts, d.seg, d.pin === 'anchor', d.pin === 'kite');
+      for (const p of d.pts) if (p.y < -2) p.y = -2;
+    }
+  }
+  return { tick, newRound, wind, eventFactor, DT, SKY_W, SKY_H, LINE_MAX, CAP, N, clamp, RAD, diff, draw };
+})();

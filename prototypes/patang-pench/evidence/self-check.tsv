@@ -1,0 +1,44 @@
+time	2026-12-19 00:37:23
+keep	lines	0	pinned	0
+checklist	L1	unlisted	-	Look: "Sankranti noon": pale warm sky from cream to light blue, two-tone paper kites (red, marigold, teal, magenta) with one dark outline, and flat rooftops with a crowd at the bottom edge. Strings and kites have the strongest contrast; red means strain. Every figure drawn, no emoji, no plain circles.	
+checklist	L2	unlisted	-	References: real Makar Sankranti kite fighting; no other game *(guessed)*	
+checklist	L3	unlisted	-	View: 2D side view · Camera: follows your kite and zooms to keep both kites in view *(guessed)*	
+checklist	F1	unlisted	-	Lever flight: spin, surge, thumka, kanni flip	
+checklist	F2	unlisted	-	String with slack, strain, warning and snap	
+checklist	F3	unlisted	-	Wind with rolling gusts and lulls	
+checklist	F4	unlisted	-	Pench with khench, dheel and upar-se, named after each cut	
+checklist	F5	unlisted	-	One bot rival that plays by the same rules	
+checklist	F6	unlisted	-	Touch, mouse and keyboard	
+checklist	F7	unlisted	-	Start, pause, results and mute, with simple sound	
+checklist	M1	unlisted	-	Your kite is already up.	
+checklist	M2	unlisted	-	Prompts teach one thing at a time: let go and the nose spins; pull when it points where you want to go; tap for thumka.	
+checklist	M3	unlisted	-	The rival drifts in, the strings cross, sparks fly off the losing string, and health bars show who is winning.	
+checklist	M4	unlisted	-	*(guessed)*	
+checklist	C1	unlisted	-	The bot starts hunting your string about 15 s in.	
+checklist	C2	unlisted	-	It reacts with a human delay and can snap its own string.	
+checklist	C3	unlisted	-	Lose your string and you lose the round; the bot gets sharper each round.	
+checklist	C4	unlisted	-	*(guessed)*	
+browser	HeadlessChrome/159.0.0.0
+scene	play	0	title
+scene	play	1	play
+digits	log	bold 26px "Trebuchet MS", "Segoe UI", system-ui, sans-serif	tabular	0
+digits	log	bold 28px "Trebuchet MS", "Segoe UI", system-ui, sans-serif	tabular	0
+digits	log	bold 24px "Trebuchet MS", "Segoe UI", system-ui, sans-serif	tabular	0
+measure	step-time	play	0.114	3.400	372
+lane	play	stop	6.2	526
+uncaught	play	0
+text	play	canvas	33,28,76,47	36.0	14.56	inside	You
+text	play	canvas	959,27,1017,47	36.0	14.53	inside	Rival
+text	play	canvas	587,21,689,42	39.0	14.88	inside	Round 1
+text	play	canvas	546,61,672,79	33.0	14.88	inside	Wind 5 m/s
+text	play	canvas	1050,587,1124,608	39.0	14.88	inside	Dheel
+text	play	canvas	1074,492,1123,510	33.0	7.48	inside	Hold
+text	play	canvas	1041,328,1123,346	33.0	7.48	inside	Khench
+text	play	canvas	1095,185,1159,203	33.0	14.88	inside	Strain
+text	play	canvas	1068,685,1257,703	33.0	14.88	inside	Line 38 of 150 m
+text	play	canvas	33,647,198,670	33.0	11.24	inside	Space: thumka
+text	play	canvas	284,647,354,670	33.0	11.24	inside	Q: flip
+text	play	canvas	409,122,872,147	36.0	14.65	inside	Fly your string across the rival's string
+screen	play	drawn
+shot	play	prototypes/patang-pench/evidence/play.png
+responds	changed	76
