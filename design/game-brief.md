@@ -7,6 +7,7 @@
 - 2. Cutting: "Faster string saws"; "make multiple strategies not a single"
 - 3. Lever scheme: "Lock these in"
 - After play: "use the belender and other skills , we want it to be more visually appealing"
+- After play: "we have to fix few things like the kite and the thread is touching the ground too unrealistic and we can also play something around with layout , room is very less , view is looking very small , think about this"
 
 **Pitch:** Work a charkhi lever to fly a fighter kite on a live string, and out-slide your rival's string until it snaps: Bo-kaata!
 
@@ -23,7 +24,7 @@
 ## Look and references
 - Look: "Sankranti noon": a bright blue sky fading to warm cream over the roofs, white clouds and far-off kites. Two-tone paper kites (marigold and indigo against teal and magenta) with sunlight in the paper and one dark outline. Painted old-city (pol) houses with flat terraces, a cheering crowd and the two flyers with their charkhis. Modelled in Blender, drawn as sprites. Lettering in Baloo 2. Strings and kites have the strongest contrast; red means strain. No emoji, no plain circles.
 - References: real Makar Sankranti kite fighting; no other game *(guessed)*
-- View: 2D side view · Camera: follows your kite and zooms to keep both kites in view *(guessed)*
+- View: 2D side view · Camera: close on the two kites and the crossing strings, with the sky filling the screen; the rooftops stay along the bottom edge and fall away as the kites climb. Thin panels along the edges, the hint at the bottom, and strain drawn as a ring round your kite *(guessed)*
 
 ## First minute
 Your kite is already up. Prompts teach one thing at a time: let go and the nose spins; pull when it points where you want to go; tap for thumka. The rival drifts in, the strings cross, sparks fly off the losing string, and health bars show who is winning. *(guessed)*
@@ -42,6 +43,7 @@ The bot starts hunting your string about 15 s in. It reacts with a human delay a
 
 ## Features
 - [x] Lever flight: spin, surge, thumka, kanni flip
+- [x] Kites and thread stay up in the air: the wind carries a loose kite out along its line, dives flatten out above the roofs, loose thread is gathered in, and a cut kite sails off on the wind
 - [x] String with slack, strain, warning and snap
 - [x] Wind with rolling gusts and lulls
 - [x] Pench with khench, dheel and upar-se, named after each cut
