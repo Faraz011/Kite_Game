@@ -18,6 +18,7 @@
 - After play: "it is not fun ,thread and kite is not good , the hands should not be just there , we should have to move hands for dheel and all , and view should be landscape , for mobile we should be able to move the hands with swipe and all like realistic kite flying"
 - After play: "make the hand movements smooth and the kite and string dynamics and movement of kite like on kheench or pull it should move to the direction of the with depends on the speed of puling and when dheel it should loose and go away , twirl and all realisting dynamics"
 - After play: "it is live now , but we have to make more changes , like the hand movements are very expressive make them better and normal , and doing pench is very easy because kite is always moving in that direction , also the room in sky is very less , and make the bot kite and its move also good , it is very easy compettion"
+- After play: "first we want to build 1 vs 1 multiplayer competetion online completly"
 
 **Pitch:** Fly a fighter kite with your own two hands on a live string, and out-slide your rival's string until it snaps: Bo-kaata!
 
@@ -66,6 +67,7 @@ Three rivals, each with a habit: Chintu lets line run, Bunty pulls, Ustad mixes 
 - [x] Living sky and music: three times of day, cloth kites, crowd, slow motion on the cut, dhol beat that follows the fight
 - [x] 3D terrace view: your roof, flyers, crowd and city as 3D models, kites of bending paper, real clouds
 - [x] Realistic first-person view: your own hands on the string, photographed skies and surfaces, look around
+- [x] Online 1 vs 1: find an opponent, or fly with a friend by link or 4-letter code; best of three, rematch; each player has the wind at their own back, so neither side is better
 - [x] A wide sky: terraces further apart, 220 m of line, room to climb and turn
 - [x] Always landscape, also on a phone held upright
 - [x] Weight: momentum, line that stretches and tugs, rough air, a cut kite that swings down like a leaf, cut string that whips back
@@ -82,7 +84,7 @@ Three rivals, each with a habit: Chintu lets line run, Bunty pulls, Ustad mixes 
 
 ## Out of scope
 - Ragad, lapet, manjha loadouts: add it as a feature
-- Duel and Party online: needs a server; built instead: a bot rival
+- Party online: more than two players
 
 ## Build order
 1. One full match: flight, string, wind, pench, bot, best of three
