@@ -8,7 +8,7 @@
 window.SIM = (() => {
   const T = new Proxy({}, { get: (_, k) => CONFIG[k].value });
   const DT = 1 / 30, N = 12, SEGS = N - 1;
-  const SKY_W = 200, SKY_H = 120, FLOOR = 3, LINE_MIN = 10, LINE_MAX = 150, CAP = 100;
+  const SKY_W = 200, SKY_H = 120, FLOOR = 3, LINE_MIN = 18, LINE_MAX = 150, CAP = 100;
   const WIND_CAP = 15, HEIGHT_GAIN = 2, DRIFT_AMP = 0.2, DRIFT_PERIOD = 20, LULL = 0.6, FRONT = 20;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const smooth = f => { f = clamp(f, 0, 1); return f * f * (3 - 2 * f); };
@@ -65,7 +65,7 @@ window.SIM = (() => {
       id, ax, x: ax, y, px: ax, py: y, vx: 0, vy: 0, hd: 90, phd: 90, spin: id ? 1 : -1,
       burst: 0, thumkaCd: 0, flipCd: 0, thumkaWait: 0, zone: 'hold', pull: 0, lever: 35,
       line: T.launch_line, lineSpeed: 0, tension: 1, strain: 0, warned: false,
-      health: 100, slide: 0, attached: true, free: 0, lost: false, reelT: 0, payT: 0, pts,
+      health: 100, slide: 0, attached: true, free: 0, lost: false, loose: 0, reelT: 0, payT: 0, pts,
     };
   }
   function newRound(round, seed) {
@@ -102,10 +102,16 @@ window.SIM = (() => {
   function stringStep(R, k) {
     const rate = k.zone === 'dheel' ? T.dheel_rate : k.zone === 'khench' ? -T.reel_max * k.pull : 0;
     const was = k.line;
-    k.line = clamp(k.line + rate * DT, LINE_MIN, LINE_MAX);
+    const out = Math.hypot(k.x - k.ax, k.y);
+    // The kite draws line off the charkhi: it runs out only as fast as the kite takes it, plus a small belly.
+    const belly = out + T.belly_min + T.belly_share * out;
+    k.line = clamp(rate > 0 ? Math.min(was + rate * DT, Math.max(was, belly)) : was + rate * DT, LINE_MIN, LINE_MAX);
     k.lineSpeed = (k.line - was) / DT;
-    const slack = k.line - Math.hypot(k.x - k.ax, k.y);
-    k.tension = clamp(1 - slack / T.slack_band, 0, 1);
+    // A kite coming back leaves thread loose: the flyer gathers it by hand. It does not saw, so it is not line speed.
+    if (k.line > belly) k.line = Math.max(LINE_MIN, belly, k.line - T.gather_rate * DT);
+    // A free charkhi holds nothing, so letting go loosens the line at once, however little slack there is.
+    k.loose = clamp(k.loose + (k.zone === 'dheel' ? DT / T.loosen_time : -DT / 0.1), 0, 1);
+    k.tension = Math.min(clamp(1 - (k.line - out) / T.slack_band, 0, 1), 1 - k.loose);
     let d = k.zone === 'khench' ? T.strain_rate * k.pull * k.tension * wind(R, k.x, k.y) / T.base_wind
       : k.zone === 'hold' ? -T.hold_recover : -T.dheel_recover;
     k.strain = clamp(k.strain + d * DT + (k.thumkaNow ? T.thumka_strain : 0), 0, CAP);
@@ -119,6 +125,8 @@ window.SIM = (() => {
     if (k.lineSpeed < -0.1) k.payT = Math.max(0, k.payT - DT * 2);
     if (k.lineSpeed > 0.1) k.reelT = Math.max(0, k.reelT - DT * 2);
   }
+  // The lowest a kite flies: clear of the rooftops, and higher the further out it is, so the thread clears them too.
+  const lowest = k => Math.min(Math.max(T.fly_floor, Math.abs(k.x - k.ax) * Math.tan(T.low_angle * RAD)), k.line * 0.8);
   // ---- Step 5: flight -----------------------------------------------------------------------
   function flightStep(R, k) {
     k.px = k.x; k.py = k.y; k.phd = k.hd;
@@ -133,8 +141,15 @@ window.SIM = (() => {
       const s = T.surge_speed * k.pull * grip + (bursting ? T.thumka_burst : 0);
       tx = s * Math.cos(k.hd * RAD) + T.drift_factor * w;
       ty = s * Math.sin(k.hd * RAD) + T.lift_factor * w * k.tension - T.sink_speed;
+      if (k.pull === 0) { // not pulled: the wind carries the kite out along its line until the line is taut
+        const d = Math.hypot(k.x - k.ax, k.y) || 1, c = T.wind_carry * Math.min(1.2, w / T.base_wind) * (1 - k.tension) * (k.line >= LINE_MAX ? 0 : 1);
+        tx += c * (k.x - k.ax) / d; ty += c * k.y / d;
+      }
+      const room = k.y - lowest(k); // air rising off the warm roofs: a dive flattens out, never lands
+      if (room < T.floor_soft && ty < 0) ty *= clamp(room / T.floor_soft, 0, 1);
+      if (room < 3) ty += (3 - room) * T.floor_push;
     } else {
-      k.free += DT; k.hd += 70 * DT; tx = T.drift_factor * w; ty = -T.sink_speed * 1.6;
+      k.free += DT; k.hd += 70 * DT; tx = T.free_drift * w; ty = -T.free_sink; // a cut kite sails off on the wind
     }
     k.vx += (tx - k.vx) * T.response; k.vy += (ty - k.vy) * T.response;
     k.x += k.vx * DT; k.y += k.vy * DT;
@@ -171,7 +186,7 @@ window.SIM = (() => {
     const e = k.pts[SEGS]; e.px = e.x; e.py = e.y; e.x = k.x; e.y = k.y;
     ropeMove(R, k.pts, 1, SEGS - 1);
     for (let i = 0; i < 4; i++) ropePass(k.pts, k.line / SEGS, true, true);
-    for (const p of k.pts) if (p.y < 0) p.y = 0;
+    k.pts.forEach((p, i) => { p.y = Math.max(p.y, k.y * i / SEGS * T.thread_lift); }); // wind under the thread holds its belly up
   }
   // ---- Step 7: pench and cut -----------------------------------------------------------------
   function findCrossings(a, b) {
@@ -290,7 +305,7 @@ window.SIM = (() => {
         want.lever = 5;
         const ahead = wrap(me.spin * diff(aim, me.hd)); // degrees still to turn this way round
         if (ahead > 230 && me.flipCd === 0 && me.tension < 0.3) want.flip = true;
-        if ((Math.abs(off) < 22 && me.line > Math.min(need, 30) - 4) || me.line > need + 22) {
+        if (me.strain < T.bot_rest && ((Math.abs(off) < 22 && me.line > Math.min(need, 30) - 4) || me.line > need + 22)) { // rested enough to pull
           B.mode = 'go'; B.modeT = t; want.lever = 90; want.thumka = rnd() < 0.5 && me.strain < 40;
         }
       }
