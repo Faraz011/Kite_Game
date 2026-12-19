@@ -13,6 +13,7 @@
 - 3D view: "On your terrace"
 - After play: "did we generated all this in blender , the idea of being on the terrace is good , but we have to significantlhy improve the dynamics of kit , thread and other things"
 - After play: "the air sound is not sooothing , it is annoying make it good"
+- After play: "yeah its good , but the kite is doing uneven movements on twirling make that good , make kite and threads physics good"
 
 **Pitch:** Work a charkhi lever to fly a fighter kite on a live string, and out-slide your rival's string until it snaps: Bo-kaata!
 
@@ -66,6 +67,7 @@ Three rivals, each with a habit: Chintu lets line run, Bunty pulls, Ustad mixes 
 
 ## Keep
 - Being on the terrace ("the idea of being on the terrace is good")
+- The soft breeze ("yeah its good")
 
 ## Avoid
 - A single winning strategy
