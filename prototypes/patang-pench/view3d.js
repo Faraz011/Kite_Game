@@ -393,7 +393,7 @@ window.V3 = (() => {
       for (let s = 0; s < n; s++) {
         a[0] += (hand - a[0]) * Math.min(1, h * 30);
         if (H > 0) { va[H] += (fx() - 0.5) * saw * 150 * h; vb[H] += ((push - b[H]) * 900 - vb[H] * 30) * h; a[H] *= 1 - 5 * h; }
-        if (buzz > 0) { const j = 3 + Math.floor(fx() * (WN - 6)); va[j] += (fx() - 0.5) * buzz * 26; }
+        if (buzz > 0) { const j = 3 + Math.floor(fx() * (WN - 6)); va[j] += (fx() - 0.5) * buzz * 8; }
         for (let i = 1; i < WN - 1; i++) { const f = i / WN, w = rough * Math.sin(t * 2.3 + f * 7) * Math.sin(t * 1.1 - f * 11); va[i] = (va[i] + ((a[i - 1] + a[i + 1] - 2 * a[i]) * k + w) * h) * d; vb[i] = (vb[i] + ((b[i - 1] + b[i + 1] - 2 * b[i]) * k + w * 0.6) * h) * d; }
         for (let i = 1; i < WN - 1; i++) { a[i] = SIM.clamp(a[i] + va[i] * h, -2.2, 2.2); b[i] = SIM.clamp(b[i] + vb[i] * h, -2.2, 2.2); }
       }
