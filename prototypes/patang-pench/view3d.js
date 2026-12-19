@@ -16,7 +16,7 @@ window.V3 = (() => {
   gl.toneMapping = T.ACESFilmicToneMapping; gl.shadowMap.enabled = !CHEAP; gl.shadowMap.type = T.PCFShadowMap; gl.shadowMap.autoUpdate = false;
   const scene3 = new T.Scene(), eye = new T.PerspectiveCamera(62, 16 / 9, 0.08, 900);
   const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), C = c => new T.Color(c);
-  const FLOOR = -1.32, WS = 0.55, time = { value: 0 }, air = { value: 1 }, lamps = { value: 0 };
+  const FLOOR = -1.32, WS = 19.25 / tune.anchor_gap, time = { value: 0 }, air = { value: 1 }, lamps = { value: 0 };
   let frames = 0, busy = true;
   // Quality steps: 0 full, 1 no glow and fewer pixels, 2 no shadows, 3 fewer pixels still; ?quality= picks one. index.html steps down when frames run late.
   const chip = (() => { const g = gl.getContext(), x = g.getExtension('WEBGL_debug_renderer_info'); return x ? String(g.getParameter(x.UNMASKED_RENDERER_WEBGL)) : ''; })();
@@ -26,8 +26,8 @@ window.V3 = (() => {
   // ---- From the flat rules to the bowl of sky -----------------------------------------------------------
   const soft = v => Math.sqrt(v * v + 16) - 4;
   function bowl(x, y, o) { // out over the city first, then up and up: the belly of a real line
-    const X = (x - 70) * WS, u = Math.max(0, y);
-    return o.set(X, y * WS * 0.95, -23 * (1 - Math.exp(-u / 20)) - u * 0.03 - (X > 0 ? 0.55 : 0.12) * soft(X));
+    const X = (x - SIM.HOME) * WS, u = Math.max(0, y) * WS / 0.55;
+    return o.set(X, y * WS * 0.95, -23 * (1 - Math.exp(-u / 20)) - u * 0.16 - (X > 0 ? 0.55 : 0.12) * soft(X));
   }
 
   // ---- Baked meshes ---------------------------------------------------------------------------------------
@@ -104,7 +104,7 @@ window.V3 = (() => {
   }
 
   // ---- The city -------------------------------------------------------------------------------------------
-  const crowd = [], lampAt = [], roofs = [], rivalHand = bowl(70 + tune.anchor_gap, 0, V()), RT = 0.35;
+  const crowd = [], lampAt = [], roofs = [], rivalHand = bowl(SIM.HOME + tune.anchor_gap, 0, V()), RT = 0.35;
   // What really stands on an Indian roof: black water tanks, stair rooms, aerials.
   function clutter() {
     const plain = (g, col) => { const n = g.attributes.position.count, k = C(col), c = new Float32Array(n * 3); for (let i = 0; i < n; i++) { c[i * 3] = k.r ** (1 / 2.2); c[i * 3 + 1] = k.g ** (1 / 2.2); c[i * 3 + 2] = k.b ** (1 / 2.2); } g.setAttribute('color', new T.BufferAttribute(c, 3)); g.setAttribute('flag', new T.BufferAttribute(new Float32Array(n), 1)); return g; };
@@ -182,17 +182,17 @@ window.V3 = (() => {
     const F = flyers[0], soft = r => 1 - Math.exp(-dt * r), s = (a, b, r) => a + (b - a) * soft(r), t = time.value, ar = W / H, k = Math.tan(eye.fov * SIM.RAD / 2) / 0.6, calm = CALM ? 0.3 : 1, live = scene === 'play' && !state.R.outcome;
     F.run = s(F.run, SIM.clamp(speed / 2, 0, 1), 10); F.jerk = Math.max(0, F.jerk - dt * 4.5); F.reel.rotation.x = roll; const j = F.jerk * F.jerk;
     HANDS.matrix.copy(eye.matrixWorld).scale(hp.set(k, k, 1)); HANDS.matrixWorldNeedsUpdate = true; // drawn as if the view never zoomed
-    hb.set(0.03 - look.vy * 0.03, -0.25 + Math.sin(t * 1.1) * 0.004 * calm - look.vp * 0.02, -0.7);
+    hb.set(0.03 - look.vy * 0.03, -0.29 + Math.sin(t * 1.1) * 0.003 * calm - look.vp * 0.012, -0.8);
     hs.copy(kite).applyMatrix4(eye.matrixWorldInverse).divide(hf.set(k, k, 1)).sub(hb).normalize(); if (hs.z > -0.35) hs.z = -0.35; hs.normalize();
     const last = MINE.palms[0].t <= MINE.palms[1].t ? 0 : 1; // the hand that pulled last rests low, the other waits above it
-    const busy = live ? MINE.palms.findIndex(m => m.on) : -1, down = busy < 0 ? 0 : SIM.clamp((-0.02 - palms[busy].at.y) / 0.3, 0, 1);
+    const busy = live ? MINE.palms.findIndex(m => m.on) : -1, down = busy < 0 ? 0 : SIM.clamp((-0.22 - palms[busy].at.y) / 0.16, 0, 1);
     palms.forEach((q, i) => {
       const m = MINE.palms[i], on = live && m.on, to = grabAt[i];
-      if (on) { const up = 1 - m.y / H * 2, ny = up > -0.25 ? -0.25 + (up + 0.25) * 0.28 : up, z = lerp(0.78, 0.56, SIM.clamp((0.5 - ny) / 1.4, 0, 1)); to.set((m.x / W * 2 - 1) * 0.85 * 0.6 * ar * z, ny * 0.6 * z, -z); } else to.copy(hs).multiplyScalar(busy < 0 ? (i === last ? -0.07 : 0.085) : 0.03 + 0.15 * down).add(hb); // as one hand comes down, the other goes up the string to take it next
-      q.held = on ? (q.held || 0) + dt : 0; if (dt > 0) follow(q.at, q.v, to, on ? lerp(15, 46, Math.min(1, q.held / 0.18)) : 10, dt);
-      q.arm.value.x = s(q.arm.value.x, on ? (q.held < 0.07 ? 0.2 : 1 - 0.35 * m.open) : 1 - 0.2 * F.run, 16); // open to reach, shut to pull, loose while the line runs through
-      hp.copy(q.at); hp.y -= j * 0.06 * calm; hp.z += j * 0.05; hp.x += Math.sin(t * 19 + i) * 0.0009 * (F.run + pull * 0.6) * calm;
-      hf.copy(hp).sub(hy.set(q.side * 0.25 + q.at.x * 0.45, -0.44 + q.at.y * 0.2, -0.2)).normalize().addScaledVector(q.v, -0.09).normalize(); hy.set(q.side * GRASP[0] + q.v.x * 0.16, GRASP[1] + q.v.y * 0.16, GRASP[2]); // the wrist trails the arm a little
+      if (on) { const up = 1 - m.y / H * 2; to.set(hb.x + SIM.clamp(m.x / W * 2 - 1, -1, 1) * 0.1, hb.y + 0.075 + (up < 0 ? Math.max(-0.9, up) * 0.15 : Math.min(0.7, up) * 0.07), hb.z + 0.02 * up); } else to.copy(hs).multiplyScalar(busy < 0 ? (i === last ? -0.05 : 0.06) : 0.045 + 0.05 * down).add(hb); // as one hand comes down, the other goes up the string to take it next
+      q.held = on ? (q.held || 0) + dt : 0; if (dt > 0) follow(q.at, q.v, to, on ? lerp(10, 26, Math.min(1, q.held / 0.25)) : 8, dt);
+      q.arm.value.x = s(q.arm.value.x, on ? 1 - 0.22 * m.open : 1 - 0.1 * F.run, 9); // open to reach, shut to pull, loose while the line runs through
+      hp.copy(q.at); hp.y -= j * 0.035 * calm; hp.z += j * 0.02; hp.x += Math.sin(t * 19 + i) * 0.0009 * (F.run + pull * 0.6) * calm;
+      hf.copy(hp).sub(hy.set(q.side * 0.25 + q.at.x * 0.45, -0.44 + q.at.y * 0.2, -0.2)).normalize().addScaledVector(q.v, -0.03).normalize(); hy.set(q.side * GRASP[0] + q.v.x * 0.04, GRASP[1] + q.v.y * 0.04, GRASP[2]); // the wrist trails the arm a little
       hy.addScaledVector(hf, -hy.dot(hf)).normalize(); ht.crossVectors(hy, hf).multiplyScalar(-q.side); // a fist with the thumb up, its back to the side
       hp.addScaledVector(ht, 0.024).addScaledVector(hy, 0.026).addScaledVector(hf, -0.1); q.m.matrix.makeBasis(ht, hy, hf).setPosition(hp); q.m.matrixWorldNeedsUpdate = true;
     });
@@ -339,9 +339,9 @@ window.V3 = (() => {
     const c = Math.cos(hd * SIM.RAD), s = Math.sin(hd * SIM.RAD); a.copy(r1).multiplyScalar(c).addScaledVector(n1, s); b.crossVectors(a, f1);
     o.quaternion.setFromRotationMatrix(M4.makeBasis(b, a, f1)); if (roll) o.rotateY(roll); if (pitch) o.rotateX(pitch); o.scale.setScalar(size); o.updateMatrixWorld();
   }
-  const sized = p => SIM.clamp(p.distanceTo(eye.position) * 0.125 * Math.tan(eye.fov * SIM.RAD / 2), 1.3, 5.4); // never too small to read
+  const sized = p => SIM.clamp(p.distanceTo(eye.position) * 0.1 * Math.tan(eye.fov * SIM.RAD / 2), 0.9, 5.4); // never too small to read
 
-  const farOff = k => SIM.clamp(Math.pow(36 / Math.max(14, Math.hypot(k.x - k.ax, k.y)), 0.85), 0.42, 1.45); // let it go and it gets small, pull it in and it fills the sky
+  const farOff = k => SIM.clamp(Math.pow(50 / Math.max(20, Math.hypot(k.x - k.ax, k.y)), 0.85), 0.42, 1.45); // let it go and it gets small, pull it in and it fills the sky
 
   // ---- Strings: a glassy thread that keeps its width on screen ----------------------------------------------------
   const res = { value: new T.Vector2(1280, 720) };
@@ -420,7 +420,7 @@ window.V3 = (() => {
   const chord0 = (i, u, o) => { const k = state.R.kites[i], b = k.bow, g = Math.hypot(k.x - k.ax, k.y) || 1, w = 4 * u * (1 - u) * (0.8 + 0.4 * u) * b * 0.45; return o.lerpVectors(flyers[i].hi, kites[i].knot, u).add(sd.set(k.y / g * w, -Math.abs(k.x - k.ax) / g * w - 0.5 * u * (1 - u), 0)); };
   function chord(i, u, o) {
     chord0(i, u, o); const q = slack[i].a, L = flyers[i].hi.distanceTo(kites[i].knot), t = time.value, h = 4 * u * (1 - u) * (0.2 + 0.85 * u); // one soft belly, a little fuller towards the kite
-    droop.set(Math.sin(u * 6.5 - t * 2.6 + i * 2) * 0.012, -0.034 - 0.01 * Math.sin(u * 9 - t * 3.4 + i), Math.sin(u * 5 - t * 2.1) * 0.01); return o.addScaledVector(droop, q * h * Math.min(L, 36));
+    droop.set(Math.sin(u * 6.5 - t * 2.6 + i * 2) * 0.008, -0.022 - 0.006 * Math.sin(u * 9 - t * 3.4 + i), Math.sin(u * 5 - t * 2.1) * 0.01); return o.addScaledVector(droop, q * h * Math.min(L, 36));
   }
   function meet(c, dt) { // where the two strings touch, between the two lines as you see them
     for (const i of [0, 1]) press[i] += ((c ? 1 : 0) - press[i]) * (c ? 1 - Math.exp(-dt * 16) : 1);
@@ -558,7 +558,7 @@ window.V3 = (() => {
     eye.position.set((CALM ? 0 : Math.sin(tt * 0.7) * 0.02) + look.yaw * 0.12, 0.34 + (CALM ? 0 : Math.sin(tt * 1.1) * 0.012) + L * 0.06, 0.55 - L * 0.25);
     let y0 = 9, y1 = -9, p0 = 9, p1 = -9; for (const q of pts) { const [y, p] = angles(q, eye.position); y0 = Math.min(y0, y); y1 = Math.max(y1, y); p0 = Math.min(p0, p); p1 = Math.max(p1, p); }
     const [my, mp] = angles(pts[0], eye.position); p0 = Math.min(p0 - 0.12, home ? (wide ? -0.13 : -0.1) : p0 - 0.16); p1 += 0.17; y0 -= wide ? 0.15 : 0.1; y1 += wide ? 0.2 : 0.14;
-    const need = Math.max(Math.tan((p1 - p0) / 2), Math.tan(Math.min(1.2, (y1 - y0) / 2)) / ar), fov = SIM.clamp(2 * Math.atan(need) / SIM.RAD, wide ? 34 : 50, wide ? 66 : 80), vh = fov * SIM.RAD / 2, hh = Math.atan(Math.tan(vh) * ar);
+    const need = Math.max(Math.tan((p1 - p0) / 2), Math.tan(Math.min(1.2, (y1 - y0) / 2)) / ar), fov = SIM.clamp(2 * Math.atan(need) / SIM.RAD, wide ? lerp(52, 40, L) : 50, wide ? 72 : 80), vh = fov * SIM.RAD / 2, hh = Math.atan(Math.tan(vh) * ar);
     const yaw = SIM.clamp((y0 + y1) / 2, my - hh * 0.68, my + hh * 0.68), pitch = SIM.clamp((p0 + p1) / 2, mp - vh * 0.54, home ? mp - vh * 0.3 : mp + vh * 0.1); // your kite flies above your hands, never behind them
     if (look.set) for (let n = 0; n < 3; n++) { const h = dt / 3; look.vy += ((yaw - look.yaw) * 13 - look.vy * 6.4) * h; look.vp += ((pitch - look.pitch) * 13 - look.vp * 6.4) * h; look.yaw += look.vy * h; look.pitch += look.vp * h; } else { look.yaw = yaw; look.pitch = pitch; look.vy = look.vp = 0; } // a head with weight
     if (!turn.held) { const q = Math.exp(-dt * 2.2); turn.x *= q; turn.y *= q; }
@@ -587,15 +587,15 @@ window.V3 = (() => {
   }
   const fake = [{ x: 0, y: 0, hd: 90 }, { x: 0, y: 0, hd: 90 }], pts = [];
   function draw3() {
-    const R = state.R, t = state.clock, play = scene === 'play' || scene === 'pause', dt = SIM.clamp(t - last3, 0, 0.1); if (Math.abs(t - last3) > 1) look.set = false; last3 = t; time.value = t; frames++; air.value = play ? SIM.wind(R, 70, 12) / 5.5 : 0.9 + 0.2 * Math.sin(t * 0.6);
+    const R = state.R, t = state.clock, play = scene === 'play' || scene === 'pause', dt = SIM.clamp(t - last3, 0, 0.1); if (Math.abs(t - last3) > 1) look.set = false; last3 = t; time.value = t; frames++; air.value = play ? SIM.wind(R, SIM.HOME, 12) / 5.5 : 0.9 + 0.2 * Math.sin(t * 0.6);
     if (level !== lowWas) { lowWas = level; sun.castShadow = level < 2; fit3(); }
     daylight(); canvas3.style.display = 'block'; ctx.clearRect(-9, -9, W + 18, H + 18); blend = scene === 'play' ? Math.min(1, (state.half + ALPHA * state.rate) / 2) : 1;
     const won = scene === 'results', over = scene === 'over', c = play ? R.pench.crossings[0] : null, wide = W > H; pts.length = 0;
     for (const i of [0, 1]) { // where each kite is
       const k = R.kites[i], K = kites[i], s = cloth[i], F = fake[i]; K.gone = false;
       if (play) { F.x = lerp(k.px, k.x, blend); F.y = lerp(k.py, k.y, blend); F.hd = lerp(k.phd, k.hd, blend); K.gone = !k.attached && k.free > 5; }
-      else if (won || over) { const w = (i === 0) === won; F.x = (w ? (wide ? 36 : 62) : (wide ? 112 : 96)) + Math.sin(t * 0.9) * (w ? 9 : 4); F.y = w ? (wide ? 38 : 66) + Math.sin(t * 1.8) * 6 : (wide ? 22 : 30); F.hd = w ? 90 + Math.cos(t * 0.9) * -55 : -60 + Math.sin(t * 1.3) * 25; }
-      else { F.x = (i ? (wide ? 126 : 104) : (wide ? 33 : 62)) + Math.sin(t * 0.8 + i * 2) * 5; F.y = (wide ? 31 - i * 3 : 62) + Math.sin(t * 1.3 + i) * 4; F.hd = 90 + Math.sin(t * 0.8 + i * 2 + 1.4) * -24; }
+      else if (won || over) { const w = (i === 0) === won; F.x = SIM.HOME + ((w ? (wide ? 36 : 62) : (wide ? 112 : 96)) - 70 + Math.sin(t * 0.9) * (w ? 9 : 4)) * 0.55 / WS; F.y = (w ? (wide ? 38 : 66) + Math.sin(t * 1.8) * 6 : (wide ? 22 : 30)) * 0.55 / WS; F.hd = w ? 90 + Math.cos(t * 0.9) * -55 : -60 + Math.sin(t * 1.3) * 25; }
+      else { F.x = SIM.HOME + ((i ? (wide ? 126 : 104) : (wide ? 33 : 62)) - 70 + Math.sin(t * 0.8 + i * 2) * 5) * 0.55 / WS; F.y = ((wide ? 31 - i * 3 : 62) + Math.sin(t * 1.3 + i) * 4) * 0.55 / WS; F.hd = 90 + Math.sin(t * 0.8 + i * 2 + 1.4) * -24; }
       bowl(F.x, F.y, K.pos); K.g.visible = !K.gone; pts.push(K.pos);
       K.u.uBow.value = s.bow * 0.6; K.u.uRip.value = s.rip; K.u.uPh.value = s.ph; K.halo.material.opacity = mood === 'night' ? 0.16 : 0;
     }
@@ -661,7 +661,7 @@ window.V3 = (() => {
       const p = toScreen(aim.copy(sawAt)), near = R.kites.some(v => { const q = spot(v.x, v.y); return Math.hypot(q.x - p.x, q.y - p.y) < 90; }), y = near ? Math.min(H - 150, p.y + 46) : Math.max(120, p.y - 66);
       R.kites.forEach((v, i) => { const on = R.pench.loser === i; bar(p.x - 48, y + i * 21 + (on && !CALM ? (fx() - 0.5) * 3 : 0), 96, 12, v.health / 100, on ? RED : SKIN[i].main); });
     }
-    for (const o of popups) { const p = spot(o.x, o.y); ctx.globalAlpha = Math.min(1, o.life); label(o.s, p.x, p.y - 70 - (1.6 - o.life) * 24, 30, INK); } ctx.globalAlpha = 1;
+    for (const o of popups) { const p = spot(o.x, o.y); ctx.globalAlpha = Math.min(1, o.life); label(o.s, p.x, Math.max(84, p.y - 70 - (1.6 - o.life) * 24), 30, INK); } ctx.globalAlpha = 1;
     drawShouts(); if (R.outcome && state.cutT < 0.14 && !CALM) { ctx.fillStyle = `rgba(255,255,255,${0.55 * (1 - state.cutT / 0.14)})`; ctx.fillRect(0, 0, W, H); }
   }
   fit3();

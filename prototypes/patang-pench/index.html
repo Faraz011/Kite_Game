@@ -149,7 +149,7 @@ function handsUpdate(dt) { // what your hands do to the string this step: MINE.r
   }
   const pull = key('KeyW', 'ArrowDown'), give = key('KeyS', 'ArrowUp'), side = (key('KeyD', 'ArrowRight') ? 1 : 0) - (key('KeyA', 'ArrowLeft') ? 1 : 0);
   if (!lead && (pull || give)) { // keys work the same two hands: W hauls hand over hand, S holds them up and open
-    const was = M.phase, reachY = f => { const q = Math.min(1, f / 0.8); return lerp(0.54, 0.9, q * q * (3 - 2 * q)); }; M.haul = pull ? Math.min(1, M.haul + dt / 0.9) : 0; if (pull) M.phase += dt * (1.5 + 1.3 * M.haul); // keep W down and the hands speed up
+    const was = M.phase, reachY = f => { const q = Math.min(1, f / 0.8); return lerp(0.5, 0.86, q * q * (3 - 2 * q)); }; M.haul = pull ? Math.min(1, M.haul + dt / 0.9) : 0; if (pull) M.phase += dt * (1.5 + 1.3 * M.haul); // keep W down and the hands speed up
     const i = Math.floor(M.phase) % 2, y = give ? 0.46 : reachY(M.phase % 1);
     if (pull) fall += Math.max(0, y - (Math.floor(was) === Math.floor(M.phase) ? reachY(was % 1) : y)) * 1.25;
     else out = 1; Object.assign(M.palms[i], { on: true, x: W * (0.5 + M.steer * 0.1 + (i ? -0.02 : 0.02)), y: H * y, t: 0 });
@@ -200,13 +200,13 @@ const SKIN = [YOU, RIVAL];
 const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches; // no shake, no flash
 const fxRng = { s: 99 }, fx = () => SIM.draw(fxRng); // sparks and streaks only, never the rules
 let sparks = [], streaks = [], shake = 0, kick = { x: 0, y: 0 }, popups = [], scraps = [];
-const cam = { x: 88, y: 40, s: 9, px: 88, py: 40, ps: 9 };
+const cam = { x: 128, y: 40, s: 9, px: 128, py: 40, ps: 9 };
 const lerp = (a, b, f) => a + (b - a) * f;
 const mod = (a, n) => ((a % n) + n) % n;
 const hash = i => mod(Math.sin(i * 127.1 + 3.7) * 43758.5453, 1); // the same city every time
 const spot = (x, y) => V3.on ? V3.spot(x, y) : { x: sx(x), y: sy(y) }; // where a point of the sky is on the screen, in either view
 let blend = 1; // between the last two rule ticks
-let view = { x: 88, y: 40, s: 9 };
+let view = { x: 128, y: 40, s: 9 };
 const sx = x => (x - view.x) * view.s + W / 2, sy = y => H / 2 - (y - view.y) * view.s;
 
 // Sprites rendered from the Blender models (assets/art.js). ppu: how many pixels one model unit gets.
@@ -356,7 +356,7 @@ function drawWorld() {
     const near = R.kites.some(k => Math.hypot(sx(k.x) - sx(c.x), sy(k.y) - sy(c.y)) < 90), x = sx(c.x), y = near ? Math.min(H - 150, sy(c.y) + 46) : Math.max(120, sy(c.y) - 66); // a kite close by: go below, along the strings
     R.kites.forEach((k, i) => { const on = R.pench.loser === i; bar(x - 48, y + i * 21 + (on && !CALM ? (fx() - 0.5) * 3 : 0), 96, 12, k.health / 100, on ? RED : SKIN[i].main); });
   }
-  for (const p of popups) { ctx.globalAlpha = Math.min(1, p.life); label(p.s, sx(p.x), sy(p.y) - 70 - (1.6 - p.life) * 24, 30, INK); }
+  for (const p of popups) { ctx.globalAlpha = Math.min(1, p.life); label(p.s, sx(p.x), Math.max(84, sy(p.y) - 70 - (1.6 - p.life) * 24), 30, INK); }
   ctx.globalAlpha = 1; ctx.restore(); drawShouts();
   if (R.outcome && state.cutT < 0.14 && !CALM) { ctx.fillStyle = `rgba(255,255,255,${0.55 * (1 - state.cutT / 0.14)})`; ctx.fillRect(0, 0, W, H); }
 }
@@ -472,7 +472,7 @@ function drawIcon(i) { // pause, go on, sound
 function drawReel(k) { // the charkhi turns in the corner: what the line is doing, and how much is out
   const y = H - 62, doing = k.zone === 'dheel' ? 'Dheel' : k.zone === 'khench' ? 'Khench' : 'Hold', hot = k.heat >= 1;
   drawSpool(W - 42, y, 22, state.slide[0] * 0.25); label(doing + (hot ? '!' : ''), W - 78, y, 27 + k.heat * 8, hot ? '#c2410c' : INK, 'right');
-  label(`${k.line.toFixed(0)} of 150 m`, W - 14, H - 22, 22, INK, 'right');
+  label(`${k.line.toFixed(0)} of ${SIM.LINE_MAX} m`, W - 14, H - 22, 22, INK, 'right');
 }
 function drawStrain(k, x, y, r) { // round your kite, where you are already looking; it shows only when it matters
   if (k.strain < 15) return;
@@ -535,7 +535,7 @@ function startRound(round) {
   seed = Number(params.get('seed')) || CONFIG.seed;
   state.R = SIM.newRound(round, seed + state.match * 101 + state.draws * 13);
   state.half = 0; state.cutT = 0; state.thumka = false; letGo(); sparks = []; popups = []; scraps = []; shake = 0; kick = { x: 0, y: 0 }; state.fight = state.cheer = 0; state.rate = 1; state.sayT = 0; state.hurt = state.hotWas = false; setMood(moodOf(round)); resetLook();
-  cam.s = cam.ps = W > H ? 11 : 7; cam.x = cam.px = 88; cam.y = cam.py = (H / 2 - ground0()) / cam.s;
+  cam.s = cam.ps = W > H ? 8 : 6; cam.x = cam.px = SIM.HOME + 24; cam.y = cam.py = (H / 2 - ground0()) / cam.s;
   streaks = []; for (let i = 0; i < 70; i++) streaks.push({ x: fx() * SIM.SKY_W, y: 4 + fx() * SIM.SKY_H });
 }
 function reset() {
