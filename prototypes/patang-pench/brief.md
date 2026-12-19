@@ -19,6 +19,7 @@
 - After play: "make the hand movements smooth and the kite and string dynamics and movement of kite like on kheench or pull it should move to the direction of the with depends on the speed of puling and when dheel it should loose and go away , twirl and all realisting dynamics"
 - After play: "it is live now , but we have to make more changes , like the hand movements are very expressive make them better and normal , and doing pench is very easy because kite is always moving in that direction , also the room in sky is very less , and make the bot kite and its move also good , it is very easy compettion"
 - After play: "first we want to build 1 vs 1 multiplayer competetion online completly"
+- After play: "make the ui of thee paly online 1v1 button , other forms , the section opens for naming team joinging good and based on design theme and also make the preloader for the game , it shows blue screen"
 
 **Pitch:** Fly a fighter kite with your own two hands on a live string, and out-slide your rival's string until it snaps: Bo-kaata!
 
