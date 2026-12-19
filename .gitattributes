@@ -27,3 +27,12 @@
 # .gitattributes governs the INDEX. It does not retro-fix a working tree that
 # predates the rule -- run `git add --renormalize .` for that.
 .claude/**/*.md text eol=lf
+
+# What GitHub counts in the language bar: the game, not the toolkit around it.
+# .claude/ and studio-tests/ are Claude Code Game Studios (third-party, MIT);
+# the Blender sprite models in it were written for this game.
+.claude/** linguist-vendored
+studio-tests/** linguist-vendored
+.claude/skills/blender-sprites/** -linguist-vendored
+# Packed pictures and meshes, written out by the Blender scripts.
+prototypes/patang-pench/assets/*.js linguist-generated
