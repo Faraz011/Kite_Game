@@ -18,6 +18,7 @@
 <canvas id="game"></canvas>
 <script src="config.js"></script>
 <script src="sim.js"></script>
+<script src="net.js"></script>
 <script src="assets/art.js"></script>
 <script src="sound.js"></script>
 <script src="look.js"></script>
@@ -136,7 +137,7 @@ function pointerEnd(e) {
 }
 addEventListener('pointerup', pointerEnd); addEventListener('pointercancel', pointerEnd);
 addEventListener('contextmenu', e => e.preventDefault());
-document.addEventListener('visibilitychange', () => { if (document.hidden && scene === 'play') { scene = 'pause'; letGo(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden && scene === 'play' && !state.online) { scene = 'pause'; letGo(); } });
 const key = (...codes) => codes.some(c => down.has(c));
 function handsUpdate(dt) { // what your hands do to the string this step: MINE.reel and MINE.steer go to the rules
   const M = MINE, soft = r => 1 - Math.exp(-dt * r); let fall = 0, out = 0, lead = null;
@@ -527,13 +528,13 @@ const RIVALS = [ // each fights his own way: the odds are bot_khench_1 to 3 in c
   { name: 'Bunty', way: 'pulls hard and fast', meet: 'Dekh mera khench!', hurt: 'Kya baat hai...', win: 'Lapet le!' },
   { name: 'Ustad', way: 'mixes every stroke', meet: 'Chalo, beta.', hurt: 'Shabash!', win: 'Seekh lo.' },
 ];
-const rival = () => RIVALS[SIM.clamp(state.R.round, 1, 3) - 1];
+const rival = () => state.online ? { name: ONLINE.foe, way: 'is flying against you, live', meet: 'Aaja, aaja!', hurt: 'Arre baap re!', win: 'Kai po che!' } : RIVALS[SIM.clamp(state.R.round, 1, 3) - 1];
 const SAVE = 'patang-pench'; // kites caught and wins in a row stay on this device
 function load() { try { return { caught: 0, streak: 0, best: 0, ...JSON.parse(localStorage.getItem(SAVE) || '{}') }; } catch { return { caught: 0, streak: 0, best: 0 }; } }
 function keep() { try { localStorage.setItem(SAVE, JSON.stringify(state.save)); } catch { /* private window: this visit only */ } }
-function startRound(round) {
+function startRound(round, R) { // R: an online round, from net.js
   seed = Number(params.get('seed')) || CONFIG.seed;
-  state.R = SIM.newRound(round, seed + state.match * 101 + state.draws * 13);
+  state.R = R || SIM.newRound(round, seed + state.match * 101 + state.draws * 13);
   state.half = 0; state.cutT = 0; state.thumka = false; letGo(); sparks = []; popups = []; scraps = []; shake = 0; kick = { x: 0, y: 0 }; state.fight = state.cheer = 0; state.rate = 1; state.sayT = 0; state.hurt = state.hotWas = false; setMood(moodOf(round)); resetLook();
   cam.s = cam.ps = W > H ? 8 : 6; cam.x = cam.px = SIM.HOME + 24; cam.y = cam.py = (H / 2 - ground0()) / cam.s;
   streaks = []; for (let i = 0; i < 70; i++) streaks.push({ x: fx() * SIM.SKY_W, y: 4 + fx() * SIM.SKY_H });
@@ -628,6 +629,7 @@ const start = () => pressed('Enter') || pressed('Space') || pressed('Tap');
 function again(dt) { // a short wait, so a last thumka never skips the end screen
   state.clock += dt; state.endT += dt; fall(dt); idleCloth(dt); state.cheer = scene === 'results' ? 1 : 0.1; stepFire(dt, scene === 'results' ? 0.45 : 0); stepDuels(dt);
   if (scene === 'results' && scraps.length < 60 && fx() < 0.3) tear(view.x + (fx() - 0.5) * W / view.s, view.y + H / 2 / view.s, 2, [YOU.main, YOU.second, RIVAL.second, CREAM]);
+  if (state.online) { if (pressed('Escape') || (state.endT > 0.6 && ONLINE.gone && start())) ONLINE.home(); else if (state.endT > 0.6 && (start() || pressed('KeyR'))) ONLINE.rematch(); return; }
   if (state.endT > 0.6 && (start() || pressed('KeyR'))) { reset(); scene = 'play'; }
 }
 function endScreen(title, sub, won) {
@@ -637,8 +639,8 @@ function endScreen(title, sub, won) {
   if (!V3.on) drawKite(W / 2 + (won ? -dx : dx), y + Math.sin(t * 2) * 10, 90 + Math.sin(t) * 10, up, wide ? 112 : 88); // the winner flies, the other one tumbles
   if (!V3.on) drawKite(W / 2 + (won ? dx : -dx), y + 40, -60 + Math.sin(t * 1.3) * 25, lost, wide ? 66 : 54);
   label(`${state.wins[0]} to ${state.wins[1]}`, W / 2, y - 14, 80, INK);
-  const v = state.save; label(won ? (v.streak > 1 ? `${v.streak} wins in a row` : 'First win of a new streak') : `Best streak: ${v.best}`, W / 2, y + 48, 28, INK); label(`Loose kites caught: ${v.caught}`, W / 2, y + 84, 28, INK);
-  label(usedTouch ? 'Tap to play again' : 'Enter to play again', W / 2, H * 0.84, 36, INK);
+  const v = state.save; label(state.online ? `Online wins: ${v.online || 0}` : won ? (v.streak > 1 ? `${v.streak} wins in a row` : 'First win of a new streak') : `Best streak: ${v.best}`, W / 2, y + 48, 28, INK); label(`Loose kites caught: ${v.caught}`, W / 2, y + 84, 28, INK);
+  const key = usedTouch ? 'Tap' : 'Enter', O = ONLINE; label(!state.online ? `${key} to play again` : O.gone ? `${O.gone}. ${key} for the menu` : O.asked ? `Waiting for ${O.foe} to say yes` : O.wanted ? `${O.foe} wants a rematch! ${key} to fly` : `${key} for a rematch`, W / 2, H * 0.84, 36, INK);
 }
 // Keys and what they do, for the title. A key with no cap is a thing you do.
 function keyRow(x, y, keys, what) {
@@ -660,7 +662,7 @@ const scenes = {
     },
   },
   title: {
-    update(dt) { state.clock += dt; idleCloth(dt); stepDuels(dt); if (start()) { reset(); scene = 'play'; } },
+    update(dt) { state.clock += dt; idleCloth(dt); stepDuels(dt); if (pressed('KeyO') && NET.ready && !ONLINE.open) ONLINE.menu(); else if (start() && !ONLINE.open) { reset(); scene = 'play'; } },
     draw() {
       const t = state.clock, wide = W > H, s = wide ? 13 : 9, r = wide ? 118 : 84, ky = H * (wide ? 0.43 : 0.32), R = state.R;
       view = { x: 88, y: H / 2 / s - (wide ? 9 : 15), s }; if (V3.on) V3.draw(); else { drawSky(); drawRoofs(R); }
@@ -680,13 +682,15 @@ const scenes = {
   },
   play: {
     update(dt) {
-      if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; letGo(); return; }
-      const R = state.R, k = R.kites[0]; state.t += dt; state.clock += dt;
+      if (pressed('KeyP') || pressed('Escape')) { letGo(); if (state.online) ONLINE.askLeave(); else { scene = 'pause'; return; } }
+      let R = state.R, k = R.kites[0]; state.t += dt; state.clock += dt;
       handsUpdate(dt); if (pressed('Space')) state.thumka = true;
       state.rate = !R.outcome || CALM ? 1 : state.cutT < 0.13 ? 0 : state.cutT < 1.2 ? 0.3 : 1; // the cut: a held breath, then slow motion
-      if ((state.half += state.rate) >= 2) { // the rules run 30 times a second; the picture blends between
+      if (state.online) { const cut = ONLINE.takeCut(); if (cut) { R = state.R = cut; k = R.kites[0]; playEvents(R); } }
+      if ((state.half += state.rate * (state.online ? ONLINE.pace : 1)) >= 2) { // the rules run 30 times a second; the picture blends between
         state.half -= 2; const pulled = k.pull > 0;
-        SIM.tick(R, { reel: Math.round(MINE.reel * 10) / 10, steer: Math.round(MINE.steer * 50) / 50, thumka: state.thumka });
+        const hand = { reel: Math.round(MINE.reel * 10) / 10, steer: Math.round(MINE.steer * 50) / 50, thumka: state.thumka };
+        if (state.online) { R = state.R = ONLINE.step(hand); k = R.kites[0]; } else SIM.tick(R, hand);
         state.thumka = false; playEvents(R); if (!pulled && k.pull > 0) { cloth[0].twang = Math.max(cloth[0].twang, 0.6); if (V3.on) V3.event({ type: 'pull', id: 0 }); }
         if (k.heat >= 1 && R.pench.on) { state.learn.hot += SIM.DT; if (!state.hotWas) SOUND.hot(); } state.hotWas = k.heat >= 1 && R.pench.on;
         if (k.attached) { state.learn.turned += Math.abs(MINE.steer) > 0.3 && !k.spin ? Math.abs(k.hd - k.phd) : 0; if (k.zone === 'dheel') state.learn.gave += SIM.DT; if (k.pull > 0.25) state.learn.surged += SIM.DT; }
@@ -697,12 +701,12 @@ const scenes = {
       if (!R.outcome) return;
       state.cutT += dt; if (state.cutT < 3.6) return;
       letGo();
-      if (state.wins[0] >= tune.wins_needed) { scene = 'results'; state.gained = 'You won the sky'; state.save.streak++; state.save.best = Math.max(state.save.best, state.save.streak); keep(); setMood('night'); resetLook(); }
-      else if (state.wins[1] >= tune.wins_needed) { scene = 'over'; state.gained = 'The rival won the sky'; state.save.streak = 0; keep(); setMood('dusk'); resetLook(); }
-      else startRound(state.wins[0] + state.wins[1] + 1);
+      if (state.wins[0] >= tune.wins_needed) { scene = 'results'; state.gained = 'You won the sky'; if (state.online) ONLINE.won(); else { state.save.streak++; state.save.best = Math.max(state.save.best, state.save.streak); keep(); } setMood('night'); resetLook(); }
+      else if (state.wins[1] >= tune.wins_needed) { scene = 'over'; state.gained = 'The rival won the sky'; if (!state.online) { state.save.streak = 0; keep(); } setMood('dusk'); resetLook(); }
+      else if (state.online) ONLINE.next(); else startRound(state.wins[0] + state.wins[1] + 1);
     },
     draw() {
-      drawWorld(); drawHUD(); hint(); const O = state.R.outcome, T = state.R.tick * SIM.DT;
+      drawWorld(); drawHUD(); hint(); if (state.online && ONLINE.waiting) label(`Waiting for ${rival().name}...`, W / 2, H * 0.36, 32, INK); const O = state.R.outcome, T = state.R.tick * SIM.DT;
       if (!O && T < 3) { const a = Math.min(1, T * 3, (3 - T) * 2), v = rival(); ctx.save(); ctx.globalAlpha = a; ctx.translate(W / 2 + (1 - Math.min(1, T * 3)) * -120, H * 0.45); display(`vs ${v.name}`, 0, 0, 64, RIVAL.string, YOU.main); label(`${v.name} ${v.way}`, 0, 52, 26, INK); ctx.restore(); }
       if (!O) return;
       const pop = 0.6 + 0.4 * Math.min(1, state.cutT * 5), won = O.winner === 0;
@@ -726,12 +730,12 @@ const scenes = {
 function step() {
   if (pressed('KeyM')) { setMuted(!muted); hit.delete('KeyM'); }
   if (pressed('KeyV') && V3.can) { V3.on = !V3.on; if (!V3.on) V3.hide(); hit.delete('KeyV'); } // the flat picture is still there
-  scenes[scene].update(STEP); hit.clear(); soundscape();
+  scenes[scene].update(STEP); hit.clear(); ONLINE.tick(STEP); soundscape();
 }
 let last, acc = 0, ALPHA = 1; // ALPHA: how far the frame is between the last two steps
 function tick() {
   const now = clock.now();
-  acc += Math.min(now - last, 0.25); last = now; // a stall never fast-forwards the game
+  acc += Math.min(now - last, document.hidden && state.online ? 1.5 : 0.25); last = now; // a stall never fast-forwards the game
   while (acc >= STEP) { step(); acc -= STEP; }
   ALPHA = acc / STEP; // draw between steps, so the view never judders
   drawFrame();
@@ -750,7 +754,7 @@ function frame() { // a slow device loses the extras, never the kites or the str
 }
 // A headless browser on a time budget runs timers but almost no animation frames: a timer
 // ticks when no frame has come for 100 ms on a visible page; a hidden tab stays paused.
-function timer() { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
+function timer() { if ((document.visibilityState === 'visible' || state.online) && clock.now() - last > 0.1) tick(); }
 
 // ---- What a check can read and drive (?manual=1 stops the loop; players never see it) ----
 window.game = {
@@ -767,10 +771,12 @@ window.game = {
 
 </script>
 <script src="view3d.js"></script>
+<script src="online.js"></script>
 <script>
 'use strict';
 reset();
 scene = params.get('scene') || 'title';
+ONLINE.start();
 last = clock.now();
 if (params.get('manual') === '1') drawFrame();
 else { requestAnimationFrame(frame); setInterval(timer, 50); }
