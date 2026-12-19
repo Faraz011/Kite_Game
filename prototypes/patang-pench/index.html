@@ -188,7 +188,7 @@ function sprite(name, frame, x, y, ppu, rot = 0, flip = 1, bright = false) { // 
 }
 function drawKite(x, y, hd, skin, size) { drawCloth(null, x, y, hd, skin, size, cloth[skin === RIVAL ? 1 : 0]); }
 function idleCloth(dt) { // kites on the title and end screens breathe in the wind too
-  cloth.forEach((c, i) => { const t = state.clock; c.roll = Math.sin(t * 1.9 + i * 2) * 0.45; c.bow = 0.35 + 0.2 * Math.sin(t * 1.3 + i); c.rip = 0.4 + 0.2 * Math.sin(t * 0.9 + i); c.ph += dt * 13; });
+  cloth.forEach((c, i) => { const t = state.clock; c.roll = Math.sin(t * 1.9 + i * 2) * 0.45; c.pitch = Math.sin(t * 1.4 + i) * 0.2; c.bow = 0.35 + 0.2 * Math.sin(t * 1.3 + i); c.rip = 0.4 + 0.2 * Math.sin(t * 0.9 + i); c.ph += dt * 13; });
 }
 function drawCrowd(id, x, y, h, cheer) { // feet at x, y; six people, each with an idle and a cheer loop
   const who = mod(id, 6), t = state.clock + hash(id) * 5;
@@ -567,6 +567,8 @@ function playEvents(R) {
     events.push(e.type); const mine = e.id === 0;
     const K = R.kites[e.id];
     if (e.type === 'thumka') { cloth[e.id].twang = 1; cloth[e.id].vr += 9; if (mine) { SOUND.thumka(); state.learn.thumka = true; kick.x -= Math.cos(K.hd * SIM.RAD) * 7; kick.y += Math.sin(K.hd * SIM.RAD) * 7; } }
+    if (e.type === 'tug') { cloth[e.id].vb += 7 * e.power; cloth[e.id].vp -= 5 * e.power; cloth[e.id].twang = Math.max(cloth[e.id].twang, 0.5 * e.power); if (mine) { kick.y -= 5 * e.power; SOUND.tug(e.power); } } // the line runs out of slack and catches the kite
+    if (V3.on) V3.event(e);
     if (e.type === 'flip') { cloth[e.id].vr -= 14; if (mine) SOUND.flip(); }
     if (e.type === 'loot') SOUND.loot();
     if (e.type === 'caught') {
@@ -652,7 +654,7 @@ const scenes = {
       if ((state.half += state.rate) >= 2) { // the rules run 30 times a second; the picture blends between
         state.half -= 2; const pulled = k.pull > 0;
         SIM.tick(R, { lever: Math.floor(L * 100 + 0.5), thumka: state.thumka, flip: state.flip });
-        state.thumka = state.flip = false; playEvents(R); if (!pulled && k.pull > 0) cloth[0].twang = Math.max(cloth[0].twang, 0.6);
+        state.thumka = state.flip = false; playEvents(R); if (!pulled && k.pull > 0) { cloth[0].twang = Math.max(cloth[0].twang, 0.6); if (V3.on) V3.event({ type: 'pull', id: 0 }); }
         if (k.heat >= 1 && R.pench.on) { state.learn.hot += SIM.DT; if (!state.hotWas) SOUND.hot(); } state.hotWas = k.heat >= 1 && R.pench.on;
         if (k.attached) { state.learn.spun += Math.abs(k.hd - k.phd); if (k.pull > 0.4) state.learn.surged += SIM.DT; }
         if (R.pench.on) state.learn.pench += SIM.DT;
