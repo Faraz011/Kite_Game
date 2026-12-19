@@ -1,0 +1,56 @@
+// PROTOTYPE - NOT FOR PRODUCTION
+// Question: Does spin-and-pull feel good on a phone, and is out-sliding a bot's string fun?
+// Date: 2026-12-19
+// Every tuning value lives here, each with value, min, max and step. The game reads them live
+// through tune.<name> (index.html); the tweak panel, an add-on, writes them back here.
+// Defaults are the approved numbers in design/gdd/ unless the comment says otherwise.
+window.CONFIG = {
+  seed: 1, // every gameplay random call reads a stream seeded from this (or ?seed= in the address)
+  // Lever flight (kite-flight.md)
+  spin_rate: { value: 200, min: 90, max: 360, step: 10 },        // deg/s on a fully slack line
+  surge_speed: { value: 12, min: 6, max: 20, step: 0.5 },        // m/s at full pull, taut
+  pull_grip: { value: 0.85, min: 0, max: 1, step: 0.05 },        // NOT in the docs: how far a pull acts on a slack line; 0 = kite-flight.md as written (the kite cannot climb)
+  response: { value: 0.22, min: 0.1, max: 1, step: 0.02 },       // velocity blend per 1/30 s tick
+  thumka_burst: { value: 6, min: 0, max: 12, step: 0.5 },        // m/s along the nose for 0.3 s
+  drift_factor: { value: 0.4, min: 0, max: 0.5, step: 0.02 },    // downwind m/s per m/s of wind
+  lift_factor: { value: 0.6, min: 0, max: 1, step: 0.05 },       // lift per m/s of wind, taut
+  sink_speed: { value: 2, min: 0.5, max: 5, step: 0.25 },        // m/s
+  // Lever (charkhi-lever-input.md)
+  pull_floor: { value: 0.2, min: 0, max: 0.5, step: 0.05 },      // pull at the first step of khench
+  spring_time: { value: 0.15, min: 0.05, max: 0.5, step: 0.01 }, // s, lever falls from full to 0
+  ramp_time: { value: 0.5, min: 0.1, max: 1, step: 0.05 },       // s, W raises the lever 0 to full
+  thumka_cooldown: { value: 1, min: 0.3, max: 3, step: 0.1 },    // s
+  flip_cooldown: { value: 2, min: 0.5, max: 5, step: 0.1 },      // s
+  // String (string-and-strain.md)
+  dheel_rate: { value: 8, min: 4, max: 12, step: 0.5 },          // m/s paid out
+  reel_max: { value: 6, min: 3, max: 10, step: 0.5 },            // m/s reeled in at full pull
+  slack_band: { value: 3, min: 0.5, max: 8, step: 0.25 },        // m of slack from taut to loose
+  launch_line: { value: 20, min: 10, max: 60, step: 5 },         // m of line at the start of a round
+  strain_rate: { value: 20, min: 10, max: 40, step: 1 },         // strain/s at full pull, base wind
+  hold_recover: { value: 10, min: 0, max: 30, step: 1 },         // strain/s
+  dheel_recover: { value: 30, min: 10, max: 60, step: 1 },       // strain/s
+  thumka_strain: { value: 8, min: 0, max: 20, step: 1 },
+  // Pench (pench-and-cut.md)
+  damage_rate: { value: 4, min: 1, max: 8, step: 0.25 },         // health/s per m/s of slide edge
+  slide_drag: { value: 0.5, min: 0, max: 1, step: 0.05 },        // slide per m/s of taut kite speed
+  edge_min: { value: 0.5, min: 0, max: 2, step: 0.1 },           // m/s
+  upar_bonus: { value: 1.25, min: 1, max: 1.5, step: 0.05 },
+  upar_height: { value: 5, min: 0, max: 20, step: 1 },           // m
+  crossings_max: { value: 1, min: 1, max: 3, step: 1 },          // 1 here: lapet (3) comes later
+  launch_protect: { value: 2, min: 0, max: 5, step: 0.5 },       // s
+  // Wind (wind.md)
+  base_wind: { value: 5, min: 3, max: 8, step: 0.25 },           // m/s at the rooftops
+  gust_gap_min: { value: 8, min: 7.5, max: 12, step: 0.5 },      // s
+  gust_gap_max: { value: 15, min: 12, max: 30, step: 0.5 },      // s
+  lull_chance: { value: 0.2, min: 0, max: 0.5, step: 0.05 },
+  // The rival (no design doc yet: guessed)
+  bot_hunt_at: { value: 15, min: 0, max: 40, step: 1 },          // s before it hunts, round 1
+  bot_delay: { value: 0.3, min: 0.1, max: 1, step: 0.05 },       // s of reaction, round 1
+  bot_aim_error: { value: 16, min: 0, max: 60, step: 2 },        // degrees, round 1
+  bot_overpull: { value: 0.14, min: 0, max: 0.5, step: 0.02 },   // chance a hard pull in a pench goes too far
+  bot_sharpen: { value: 0.8, min: 0.4, max: 1, step: 0.05 },     // delay and error x this each round
+  // The match (no design doc yet: guessed)
+  wins_needed: { value: 2, min: 1, max: 5, step: 1 },
+  anchor_gap: { value: 35, min: 15, max: 80, step: 5 },          // m between the two terraces
+  volume: { value: 0.5, min: 0, max: 1, step: 0.05 },
+};
