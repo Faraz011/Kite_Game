@@ -64,7 +64,7 @@ window.SIM = (() => {
   // ---- A round ------------------------------------------------------------------------------
   function makeKite(id, ax) {
     const y = T.launch_line, pts = [];
-    for (let i = 0; i < N; i++) pts.push({ x: ax, y: y * i / SEGS, px: ax, py: y * i / SEGS });
+    for (let i = 0; i < N; i++) pts.push({ x: ax, y: y * i / SEGS, px: ax, py: y * i / SEGS, vx: 0, vy: 0 });
     return {
       id, ax, x: ax, y, px: ax, py: y, vx: 0, vy: 0, hd: 90, phd: 90, w: 0, easy: 0, spin: id ? 1 : -1,
       burst: 0, thumkaCd: 0, flipCd: 0, thumkaWait: 0, zone: 'hold', pull: 0, lever: 35,
@@ -149,15 +149,17 @@ window.SIM = (() => {
       if (bursting) k.burst--;
       // The nose has weight: it winds up into a spin, and swings on a little when a pull stops it.
       const turn = bursting ? 0 : k.spin * T.spin_rate * (1 - grip);
-      k.w += (turn - k.w) * ease(Math.abs(turn) > Math.abs(k.w) ? T.nose_start : T.nose_stop); k.hd += k.w * DT;
+      k.w += (turn - k.w) * ease(Math.abs(turn) > Math.abs(k.w) || turn * k.w < 0 ? T.nose_start : T.nose_stop); k.hd += k.w * DT;
+      const twirl = k.pull > 0 || bursting ? 0 : clamp(Math.abs(k.w) / T.spin_rate, 0, 1); // 1: turning freely
       const s = T.surge_speed * k.pull * grip + (bursting ? T.thumka_burst : 0);
       tx = s * Math.cos(k.hd * RAD) + T.drift_factor * w;
       ty = s * Math.sin(k.hd * RAD) + T.lift_factor * w * k.tension - T.sink_speed;
+      tx += T.twirl_loop * twirl * Math.cos(k.hd * RAD); ty += T.twirl_loop * twirl * Math.sin(k.hd * RAD); // it follows its own nose round: a small, even loop
       if (k.pull === 0) { // not pulled: the wind carries the kite out along its line until the line is taut
         const d = Math.hypot(k.x - k.ax, k.y) || 1, c = T.wind_carry * Math.min(1.2, w / T.base_wind) * (1 - k.tension) * (k.line >= LINE_MAX ? 0 : 1);
         tx += c * (k.x - k.ax) / d; ty += c * k.y / d;
       }
-      const rock = T.buffet * (0.35 + 0.65 * (1 - k.tension)) * w / T.base_wind, u = R.tick * DT * 1.4; // rough air rocks a loose kite most
+      const rock = T.buffet * (0.35 + 0.65 * (1 - k.tension)) * (1 - 0.75 * twirl) * w / T.base_wind, u = R.tick * DT * 1.4; // rough air rocks a loose kite most, but a spinning one holds steady, like a top
       tx += rock * unrest(R, k.id * 2 + 1, u); ty += rock * 0.7 * unrest(R, k.id * 2 + 2, u + 0.5);
       const room = k.y - lowest(k); // air rising off the warm roofs: a dive flattens out, never lands
       if (room < T.floor_soft && ty < 0) ty *= clamp(room / T.floor_soft, 0, 1);
@@ -166,7 +168,8 @@ window.SIM = (() => {
       // The kite has weight too. It slips easily along its nose and badly sideways, so a pull builds speed,
       // letting go glides on, and a turn at speed is carved instead of stepped.
       const c = Math.cos(k.hd * RAD), n = Math.sin(k.hd * RAD), dx = tx - k.vx, dy = ty - k.vy;
-      const along = (dx * c + dy * n) * ease(k.pull > 0 || bursting ? T.surge_time : T.glide_time), across = (dy * c - dx * n) * ease(T.side_time);
+      const even = twirl * twirl, glide = T.glide_time + (T.twirl_time - T.glide_time) * even, side = T.side_time + (T.twirl_time - T.side_time) * even; // spinning, it meets the air the same on every side
+      const along = (dx * c + dy * n) * ease(k.pull > 0 || bursting ? T.surge_time : glide), across = (dy * c - dx * n) * ease(side);
       k.vx += along * c - across * n; k.vy += along * n + across * c;
     } else { // a cut kite swings down like a leaf: side to side, quick through the middle, hanging at each end
       k.free += DT; const p = k.free * T.leaf_rate + k.id;
@@ -207,12 +210,23 @@ window.SIM = (() => {
       a.x += dx * e * wa; a.y += dy * e * wa; b.x -= dx * e * wb; b.y -= dy * e * wb;
     }
   }
+  // A live string, in four small steps a tick. Thread is light, so the air stops it almost at once: it floats and
+  // streams, it never bounces. It holds hard when pulled long, and only gently when there is too much of it, so
+  // loose line hangs in one smooth belly instead of crumpling.
+  const FINE = 4, push = new Float64Array(N);
   function ropeStep(R, k) {
-    const e = k.pts[SEGS]; e.px = e.x; e.py = e.y; e.x = k.x; e.y = k.y;
-    ropeMove(R, k.pts, 1, SEGS - 1);
-    for (let i = 0; i < 9; i++) ropePass(k.pts, k.line / SEGS, true, true);
-    for (let i = 1; i < SEGS; i++) { const p = k.pts[i], a = k.pts[i - 1], b = k.pts[i + 1], mx = ((a.x + b.x) / 2 - p.x) * 0.22, my = ((a.y + b.y) / 2 - p.y) * 0.22; p.x += mx; p.y += my; } // glass-coated thread is stiff: it bends, never folds
-    k.pts.forEach((p, i) => { const low = k.y * i / SEGS * T.thread_lift; if (p.y < low) p.y += (low - p.y) * 0.4; }); // wind under the thread holds its belly up
+    const P = k.pts, e = P[SEGS], seg = k.line / SEGS, h = DT / FINE, keep = Math.exp(-h * T.thread_drag), ex = e.x, ey = e.y;
+    for (let i = 0; i < N; i++) { P[i].px = P[i].x; P[i].py = P[i].y; push[i] = T.thread_wind * wind(R, P[i].x, P[i].y); }
+    for (let s = 1; s <= FINE; s++) {
+      e.x = ex + (k.x - ex) * s / FINE; e.y = ey + (k.y - ey) * s / FINE;
+      for (let i = 1; i < SEGS; i++) { const p = P[i]; p.ox = p.x; p.oy = p.y; p.vx = (p.vx + push[i] * h) * keep; p.vy = (p.vy - T.thread_weight * h) * keep; p.x += p.vx * h; p.y += p.vy * h; }
+      for (let n = 0; n < 8; n++) for (let j = 0; j < SEGS; j++) { // from the hand up, then from the kite down, so a tug runs both ways
+        const i = n % 2 ? SEGS - 1 - j : j, a = P[i], b = P[i + 1], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1e-6, f = (d - seg) / d * (d < seg ? T.thread_give : 1);
+        const wa = i === 0 ? 0 : i === SEGS - 1 ? 1 : 0.5, wb = 1 - wa; a.x += dx * f * wa; a.y += dy * f * wa; b.x -= dx * f * wb; b.y -= dy * f * wb;
+      }
+      for (let i = 1; i < SEGS; i++) { const p = P[i], a = P[i - 1], b = P[i + 1]; p.x += ((a.x + b.x) / 2 - p.x) * T.thread_stiff; p.y += ((a.y + b.y) / 2 - p.y) * T.thread_stiff; } // glass-coated: it bends, never folds
+      for (let i = 1; i < SEGS; i++) { const p = P[i], low = k.y * i / SEGS * T.thread_lift; if (p.y < low) p.y += (low - p.y) * 0.12; p.vx = clamp((p.x - p.ox) / h, -60, 60); p.vy = clamp((p.y - p.oy) / h, -60, 60); } // wind under the thread holds its belly up
+    }
   }
   // ---- Step 7: pench and cut -----------------------------------------------------------------
   function findCrossings(a, b) {
@@ -295,7 +309,7 @@ window.SIM = (() => {
     // All the pull stored in the line lets go at once: both ends whip back from the cut, curling as they go.
     const whip = (list, far) => list.map((p, i) => {
       const q = list[clamp(i + (far ? 1 : -1), 0, list.length - 1)], dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 1, f = list.length > 1 ? i / (list.length - 1) : 0;
-      const v = T.recoil * (far ? 1 - f : f), side = v * 0.55 * Math.sin(i * 1.7 + k.id);
+      const v = T.recoil * (far ? 1 - f : f), side = v * 0.5 * Math.sin(i * 0.75 + k.id);
       return { x: p.x, y: p.y, px: p.x - (dx / d * v - dy / d * side) * DT, py: p.y - (dy / d * v + dx / d * side) * DT };
     }), seg = k.line / SEGS;
     R.debris.push({ id: k.id, seg, pts: whip(k.pts.slice(0, cut + 1), false), pin: 'anchor' });
@@ -389,7 +403,10 @@ window.SIM = (() => {
       const n = d.pts.length - 1, k = R.kites[d.id];
       ropeMove(R, d.pts, 0, n);
       if (d.pin === 'anchor') { d.pts[0].x = k.ax; d.pts[0].y = 0; } else { d.pts[n].x = k.x; d.pts[n].y = k.y; }
-      for (let i = 0; i < 6; i++) ropePass(d.pts, d.seg, d.pin === 'anchor', d.pin === 'kite');
+      for (let i = 0; i < 6; i++) {
+        ropePass(d.pts, d.seg, d.pin === 'anchor', d.pin === 'kite');
+        for (let j = 1; j < n; j++) { const p = d.pts[j], a = d.pts[j - 1], b = d.pts[j + 1]; p.x += ((a.x + b.x) / 2 - p.x) * 0.05; p.y += ((a.y + b.y) / 2 - p.y) * 0.05; } // a cut end curls, it never folds
+      }
       for (const p of d.pts) if (p.y < -2) p.y = -2;
     }
   }

@@ -16,7 +16,9 @@ window.CONFIG = {
   surge_time: { value: 0.16, min: 0.05, max: 0.6, step: 0.01 },  // s for a pull to build speed
   glide_time: { value: 0.6,  min: 0.05, max: 1.5, step: 0.02 },  // s the kite glides on along its nose after a pull
   side_time: { value: 0.2, min: 0.05, max: 0.8, step: 0.01 },    // s for sideways speed to die: longer carves wider turns
-  buffet: { value: 1.6, min: 0, max: 5, step: 0.1 },             // m/s of rocking in rough air, at base wind, fully loose
+  twirl_loop: { value: 2.4, min: 0, max: 6, step: 0.2 },         // m/s a twirling kite follows its own nose: the size of the loop it draws
+  twirl_time: { value: 0.3, min: 0.05, max: 1, step: 0.05 },     // s for the air to act on a twirling kite, the same on every side
+  buffet: { value: 1.2, min: 0, max: 5, step: 0.1 },             // m/s of rocking in rough air, at base wind, fully loose
   thumka_snap: { value: 6, min: 0, max: 10, step: 0.5 },         // m/s added at once by a thumka
   stretch: { value: 1.6, min: 0, max: 4, step: 0.1 },            // m the line gives before it holds hard
   stretch_back: { value: 0.4, min: 0.1, max: 1, step: 0.05 },    // share of that stretch taken back each tick
@@ -35,7 +37,7 @@ window.CONFIG = {
   free_sink: { value: 1.4, min: 0, max: 6, step: 0.2 },          // m/s a cut kite sinks
   leaf_rate: { value: 2.6, min: 0.5, max: 6, step: 0.1 },        // how fast a cut kite swings side to side (radians/s)
   leaf_swing: { value: 75, min: 0, max: 180, step: 5 },          // how far it swings
-  recoil: { value: 20, min: 0, max: 50, step: 1 },               // m/s the two cut ends whip back at
+  recoil: { value: 26, min: 0, max: 50, step: 1 },               // m/s the two cut ends whip back at
   bot_rest: { value: 45, min: 10, max: 80, step: 5 },            // the rival starts a new pull only below this strain
   // Lever (charkhi-lever-input.md)
   pull_floor: { value: 0.2, min: 0, max: 0.5, step: 0.05 },      // pull at the first step of khench
@@ -54,6 +56,9 @@ window.CONFIG = {
   thread_lift: { value: 0.75, min: 0, max: 0.9, step: 0.05 },     // how high the wind holds the thread, as a share of a straight line
   thread_wind: { value: 0.8, min: 0, max: 3, step: 0.1 },        // how hard the wind leans on loose thread
   thread_weight: { value: 5, min: 0, max: 12, step: 0.5 },       // m/s2 pulling loose thread down
+  thread_drag: { value: 3, min: 0, max: 12, step: 0.5 },         // how fast the air stops moving thread (per second)
+  thread_give: { value: 0.12, min: 0, max: 1, step: 0.02 },      // how hard spare line insists on being seen: 1 crumples, 0 vanishes
+  thread_stiff: { value: 0.12, min: 0, max: 0.4, step: 0.02 },   // how round its bends are
   launch_line: { value: 35, min: 10, max: 60, step: 5 },         // m of line at the start of a round (the docs say 20)
   strain_rate: { value: 20, min: 10, max: 40, step: 1 },         // strain/s at full pull, base wind
   hold_recover: { value: 10, min: 0, max: 30, step: 1 },         // strain/s
@@ -70,7 +75,7 @@ window.CONFIG = {
   stroke_time: { value: 1.1, min: 0.2, max: 3, step: 0.1 },      // s of sliding one way before the string is hot
   stroke_cold: { value: 0.35, min: 0, max: 1, step: 0.05 },      // bite of a fresh stroke, as a share of its speed
   stroke_hot: { value: 1.4, min: 1, max: 2.5, step: 0.05 },      // bite of a hot one
-  dheel_bite: { value: 0.8,  min: 0.4, max: 1.2, step: 0.05 },   // running line is faster than pulled line, so it bites a little less
+  dheel_bite: { value: 0.72, min: 0.4, max: 1.2, step: 0.05 },   // running line is faster than pulled line, so it bites a little less
   fray_after: { value: 40, min: 0, max: 120, step: 5 },          // s into a round when both strings start to fray
   fray_max: { value: 2.5, min: 1, max: 5, step: 0.25 },          // damage x this, reached 30 s later
   // Loose kites (lootna)

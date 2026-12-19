@@ -152,7 +152,7 @@ function drawFireworks() {
 // ---- Cloth kites ---------------------------------------------------------------------------------------------
 // The painted kite is cut into strips across its span. Each is moved, squeezed and shaded on its own:
 // a pull bends the bow and steadies the paper; slack lets it roll and ripple.
-const cloth = [0, 1].map(() => ({ c: null, roll: 0, vr: 0, bow: 0.2, rip: 0.4, ph: 0, trail: [], twang: 0, vb: 0, pitch: 0, vp: 0, sway: 0, vs: 0, ox: 0, oy: 0 }));
+const cloth = [0, 1].map(() => ({ c: null, roll: 0, vr: 0, bow: 0.2, rip: 0.4, ph: 0, trail: [], twang: 0, vb: 0, pitch: 0, vp: 0, sway: 0, vs: 0, ox: 0, oy: 0, lx: 0, ly: 0 }));
 function stepCloth(k, dt, R) {
   const c = cloth[k.id], loose = k.attached ? 1 - k.tension : 1, speed = Math.hypot(k.vx, k.vy), w = SIM.wind(R, k.x, k.y), t = state.clock, turn = SIM.diff(k.hd, k.phd);
   // Forces on the sheet: how the kite's speed just changed, along its nose and across it, and the rough air.
@@ -160,9 +160,12 @@ function stepCloth(k, dt, R) {
   if (c.tick !== R.tick) { c.tick = R.tick; c.ox = k.vx; c.oy = k.vy; c.push = SIM.clamp(ax * C + ay * S, -90, 90); }
   const along = c.push || 0;
   const u = t * 2.6 + k.id * 9, calm = CALM ? 0.3 : 1, air = (0.25 + loose * 0.75) * w / 6 * calm;
-  const aim = SIM.unrest(R, 11 + k.id, u) * 0.95 * air + SIM.clamp(turn * 0.07, -0.75, 0.75) - SIM.clamp(slip * 0.045, -0.5, 0.5), lift = 0.28 * loose - 0.34 * k.pull * k.tension - along * 0.006 + SIM.unrest(R, 21 + k.id, u * 1.2) * 0.4 * air;
+  // Twirling, the sheet banks into the turn by one fixed amount and holds it: gusts and slip would rock it once per turn.
+  const free = k.attached ? 1 - Math.min(1, Math.abs(k.w) / 130) : 1, bank = k.attached ? SIM.clamp(k.w * 0.0016, -0.34, 0.34) : SIM.clamp(turn * 0.07, -0.75, 0.75);
+  const aim = bank + free * (SIM.unrest(R, 11 + k.id, u) * 0.6 * air - SIM.clamp(slip * 0.045, -0.5, 0.5)), lift = 0.16 * loose - 0.34 * k.pull * k.tension + free * (SIM.unrest(R, 21 + k.id, u * 1.2) * 0.3 * air - along * 0.006);
+  const f = Math.min(1, dt * 2.5); c.lx += (SIM.unrest(R, 31 + k.id, u * 0.35) * 0.16 * air - c.lx) * f; c.ly += (SIM.unrest(R, 41 + k.id, u * 0.35) * 0.12 * air - c.ly) * f; // the whole kite leans slowly on the wind, whichever way its nose points
   for (let n = 0; n < 2; n++) { // springs, in two half steps so they never blow up: roll and pitch overshoot and settle, the bow snaps
-    const h = dt / 2; c.vr += ((aim - c.roll) * 120 - c.vr * 7.5) * h; c.roll += c.vr * h; c.vp += ((lift - c.pitch) * 110 - c.vp * 8) * h; c.pitch += c.vp * h;
+    const h = dt / 2; c.vr += ((aim - c.roll) * 90 - c.vr * 11) * h; c.roll += c.vr * h; c.vp += ((lift - c.pitch) * 90 - c.vp * 11) * h; c.pitch += c.vp * h;
     c.vb += ((0.14 + 0.85 * k.pull * k.tension + (w - 6) * 0.035 + SIM.clamp(along, 0, 60) * 0.004 - c.bow) * 240 - c.vb * 11) * h; c.bow = Math.max(-0.1, c.bow + c.vb * h);
   } c.rip += ((0.18 + loose * 0.75 + speed * 0.012) - c.rip) * Math.min(1, dt * 8); c.ph += dt * (9 + speed * 0.9 + w * 0.6);
   c.twang = Math.max(0, c.twang - dt * 2.2);
