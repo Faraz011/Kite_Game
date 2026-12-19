@@ -8,7 +8,7 @@
 window.SIM = (() => {
   const T = new Proxy({}, { get: (_, k) => CONFIG[k].value });
   const DT = 1 / 30, N = 20, SEGS = N - 1;
-  const SKY_W = 200, SKY_H = 120, FLOOR = 3, LINE_MIN = 18, LINE_MAX = 150, CAP = 100;
+  const HOME = 110, SKY_W = 300, SKY_H = 170, FLOOR = 3, LINE_MIN = 18, LINE_MAX = 220, CAP = 100;
   const WIND_CAP = 15, HEIGHT_GAIN = 2, DRIFT_AMP = 0.2, DRIFT_PERIOD = 20, LULL = 0.6, FRONT = 20;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const smooth = f => { f = clamp(f, 0, 1); return f * f * (3 - 2 * f); };
@@ -77,9 +77,9 @@ window.SIM = (() => {
     const R = {
       round, tick: 0,
       wind: { seed: base | 0, rng: { s: (base ^ 0x51ab) | 0 }, next: 5, events: [] },
-      kites: [makeKite(0, 70), makeKite(1, 70 + T.anchor_gap)],
+      kites: [makeKite(0, HOME), makeKite(1, HOME + T.anchor_gap)],
       pench: { on: false, gap: 99, crossings: [], crossedLast: false, dealt: [0, 0], loser: -1, upar: false, time: 0 },
-      bot: { rng: { s: (base ^ 0x3c6e) | 0 }, q: [], reel: 0, steer: 0, rest: false, run: false, err: 0, errT: 0, lean: 0, tx: 130, ty: 45, roamT: 0, tac: '', tacT: 0, limit: 85 },
+      bot: { rng: { s: (base ^ 0x3c6e) | 0 }, q: [], reel: 0, steer: 0, rest: false, run: false, err: 0, errT: 0, lean: 0, tx: 0, ty: 0, mode: 'patrol', until: 0, near: 99, seen: 0, lost: 0, ph: hash(base, 5) * 3, tac: '', tacT: 0, limit: 85 },
       loot: { rng: { s: (base ^ 0x77d1) | 0 }, next: T.loot_first, kite: null, n: 0 },
       debris: [], outcome: null, events: [],
     };
@@ -163,12 +163,12 @@ window.SIM = (() => {
       else k.w += ((want - k.hd) * T.turn_snap * (1 - 0.4 * rest) - k.w * T.turn_damp) * DT;
       k.hd += k.w * DT;
       // How fast the hand pulls is how fast the kite goes, the way its nose points.
-      const s = T.surge_speed * k.pull * grip + T.hold_glide * k.tension * (1 - k.pull) + T.twirl_loop * k.twirl + Math.max(0, k.reel) * k.tension + (bursting ? T.thumka_burst : 0);
+      const s = T.surge_speed * k.pull * grip + T.hold_glide * k.tension * (1 - k.pull) + T.twirl_loop * k.twirl + 1.7 * Math.max(0, k.reel) * k.tension + (bursting ? T.thumka_burst : 0);
       tx = s * Math.cos(k.hd * RAD) + T.drift_factor * w * (1 - 0.75 * k.pull); // a hard pull cuts through the wind
       ty = s * Math.sin(k.hd * RAD) + T.lift_factor * w * k.tension - T.sink_speed;
-      if (k.pull === 0) { // not pulled: a loose kite goes away on the wind, taking line with it, until the line is taut
+      if (k.pull === 0) { // not pulled: a loose kite goes away, out along its own line, a little downwind, until the line is taut
         const d = Math.hypot(k.x - k.ax, k.y) || 1, c = T.wind_carry * Math.min(1.2, w / T.base_wind) * (1 - k.tension) * (k.line >= LINE_MAX ? 0 : 1);
-        tx += c * (0.75 + 0.5 * (k.x - k.ax) / d); ty += c * 0.45 * k.y / d;
+        tx += c * (0.06 + 0.9 * (k.x - k.ax) / d); ty += c * 0.8 * k.y / d;
       }
       const rock = T.buffet * (0.35 + 0.65 * rest) * w / T.base_wind, u = R.tick * DT * 1.4; // rough air rocks a loose kite most
       tx += rock * unrest(R, k.id * 2 + 1, u); ty += rock * 0.7 * unrest(R, k.id * 2 + 2, u + 0.5);
@@ -251,7 +251,7 @@ window.SIM = (() => {
     }
     return out;
   }
-  const slideOf = k => (Math.abs(k.lineSpeed) * (T.stroke_cold + (T.stroke_hot - T.stroke_cold) * k.heat) * (k.lineSpeed > 0 ? T.dheel_bite : 1)
+  const slideOf = k => (Math.abs(k.lineSpeed) * (T.stroke_cold + (T.stroke_hot - T.stroke_cold) * k.heat) * (k.lineSpeed > 0 ? T.dheel_bite * (T.loose_bite + (1 - T.loose_bite) * k.tension) : 1)
     + T.slide_drag * Math.hypot(k.vx, k.vy) * k.tension) * (k.fresh > 0 ? T.loot_bite : 1);
   // Strings fray as a round goes on, so a long round always comes to a cut.
   const fray = R => 1 + clamp((R.tick * DT - T.fray_after) / 30, 0, 1) * (T.fray_max - 1);
@@ -260,7 +260,7 @@ window.SIM = (() => {
     const O = R.loot, t = R.tick * DT;
     if (!O.kite) {
       if (t < O.next) return;
-      O.kite = { n: O.n++, x: 30, y: 34 + 26 * draw(O.rng), px: 30, py: 40, t: 0, ph: draw(O.rng) * 6 };
+      O.kite = { n: O.n++, x: HOME - 45, y: 42 + 40 * draw(O.rng), px: 0, py: 0, t: 0, ph: draw(O.rng) * 6 };
       O.kite.px = O.kite.x; O.kite.py = O.kite.y; R.events.push({ type: 'loot' });
       return;
     }
@@ -275,7 +275,7 @@ window.SIM = (() => {
       k.fresh = T.loot_time; k.strain = Math.max(0, k.strain - 40);
       R.events.push({ type: 'caught', id: k.id, x: L.x, y: L.y, n: L.n }); gone(); return;
     }
-    if (L.x > SKY_W - 5 || L.y < 12) gone();
+    if (L.x > HOME + T.anchor_gap + 55 || L.y < 12) gone();
   }
   function penchStep(R) {
     const P = R.pench, [a, b] = R.kites;
@@ -344,42 +344,64 @@ window.SIM = (() => {
 
   // ---- Step 10: the rival. Sees only what a player sees, acts late, with the same hands ---------
   function botInput(R) {
-    const B = R.bot, me = R.kites[1], foe = R.kites[0], t = R.tick * DT, P = R.pench;
-    const sharp = Math.pow(T.bot_sharpen, R.round - 1), delay = Math.max(2, ticks(T.bot_delay * sharp));
-    const habit = [T.bot_khench_1, T.bot_khench_2, T.bot_khench_3][clamp(R.round, 1, 3) - 1]; // each round's rival has its own way to fight
-    const rnd = () => draw(B.rng), want = { reel: 0, steer: 0, thumka: false }, stroke = -T.reel_max * Math.min(1, T.bot_vigour + T.bot_grow * (R.round - 1)) * (0.7 + 0.3 * Math.sin(t * 13)); // it pulls hand over hand, as you do
-    const rollLimit = () => { B.limit = P.crossings.length && rnd() < T.bot_overpull * sharp ? 130 : 62 + 26 * rnd(); };
+    const B = R.bot, me = R.kites[1], foe = R.kites[0], t = R.tick * DT, P = R.pench, n = clamp(R.round, 1, 3) - 1;
+    const sharp = Math.pow(T.bot_sharpen, n), delay = Math.max(2, ticks(T.bot_delay * sharp));
+    const habit = [T.bot_khench_1, T.bot_khench_2, T.bot_khench_3][n]; // each round's rival has its own way to fight
+    const dodge = T.bot_dodge + T.bot_dodge_grow * n, attack = T.bot_attack + T.bot_attack_grow * n;
+    const rnd = () => draw(B.rng), want = { reel: 0, steer: 0, thumka: false };
+    const pullAt = share => -T.reel_max * Math.min(1, share) * (0.75 + 0.08 * n + (0.25 - 0.08 * n) * Math.sin(t * 11)), hard = T.bot_vigour + T.bot_grow * n; // hand over hand, as you do
+    const rollLimit = () => { B.limit = P.crossings.length && rnd() < T.bot_overpull * sharp ? 130 : 66 + 22 * rnd(); };
     const steerTo = (x, y) => { let a = Math.atan2(y - me.y, x - me.x) / RAD + B.err; if (a < -90) a += 360; return clamp((90 - a) / T.steer_range, -1, 1); };
-    if (P.crossings.length) {                         // in a pench: saw
-      if (!B.tac) { B.tac = rnd() < T.bot_dither / R.round ? 'hold' : rnd() < habit ? 'khench' : 'dheel'; B.tacT = t; rollLimit(); }
-      if (t - B.tacT > T.bot_patience + delay * DT) {
-        B.tacT = t;
-        if (P.loser === 1 || B.tac === 'hold') B.tac = B.tac === 'khench' ? 'dheel' : 'khench';
+    const go = (mode, time) => { B.mode = mode; B.until = t + time; };
+    if (t > B.errT) { B.errT = t + 1.2; B.err = (rnd() * 2 - 1) * T.bot_aim_error * sharp; B.lean = (rnd() * 2 - 1) * (0.5 - 0.2 * n); }
+    const losing = P.loser === 1 ? (B.lost += DT) : (B.lost = Math.max(0, B.lost - DT)), patience = T.bot_patience * sharp * sharp;
+    if (P.crossings.length && B.mode !== 'flee') {     // in a pench: saw, watch who is winning, and change stroke
+      if (!B.tac) { B.tac = rnd() < T.bot_dither * sharp * sharp ? 'hold' : rnd() < habit ? 'khench' : 'dheel'; B.tacT = t; B.lost = 0; rollLimit(); }
+      if (losing > patience || (B.tac === 'hold' && t - B.tacT > patience)) { // out-sawn: another stroke, or away while the string still holds
+        B.tacT = t; B.lost = 0;
+        if (me.health < foe.health - 15 && rnd() < dodge) go('flee', 1.6); else B.tac = B.tac === 'khench' ? 'dheel' : 'khench';
       }
       if (B.tac === 'khench' && me.strain > B.limit) { B.tac = 'dheel'; B.tacT = t; rollLimit(); }
-      if (B.tac === 'dheel' && me.line > 140) { B.tac = 'khench'; B.tacT = t; }
-      want.reel = B.tac === 'khench' ? stroke : B.tac === 'dheel' ? T.dheel_rate : 0; want.steer = B.tac === 'khench' ? B.lean : 0;
-    } else {                                           // fly to a target point
+      if (B.tac === 'dheel' && (me.line > LINE_MAX - 15 || (t - B.tacT > 0.8 && me.strain < 12 + 14 * n && habit > 0.5))) { B.tac = 'khench'; B.tacT = t; rollLimit(); }
+      want.reel = B.tac === 'khench' ? pullAt(hard) : B.tac === 'dheel' ? T.dheel_rate * (0.95 - 0.2 * n) : 0; // a better flyer keeps some pull on the line he lets out want.steer = B.tac === 'khench' ? B.lean : 0;
+    } else {                                           // in the open: patrol, feint, strike, dodge
       if (P.gap > 0.5) B.tac = '';
-      const hunting = t > T.bot_hunt_at * sharp, prize = R.loot.kite;
-      if (t > B.errT) { B.errT = t + 1.2; B.err = (rnd() * 2 - 1) * T.bot_aim_error * sharp; B.lean = (rnd() * 2 - 1) * 0.5; }
-      if (prize && me.fresh <= 0 && Math.hypot(prize.x - me.x, prize.y - me.y) < T.bot_greed) { B.tx = prize.x + 4; B.ty = prize.y; }
-      else if (hunting && foe.attached) {                    // past the player's string, so its own lies across it
-        const q = foe.pts[Math.round(0.64 * SEGS)], qx = q.x - me.ax, qy = Math.max(q.y, 6), r = Math.hypot(qx, qy) || 1;
-        B.tx = q.x + 14 * qx / r; B.ty = qy + 14 * qy / r;
-      } else if (t > B.roamT) { B.roamT = t + 5; B.tx = me.ax + 12 + 35 * rnd(); B.ty = 28 + 30 * rnd(); }
-      const tx = clamp(B.tx, 12, 188), ty = clamp(B.ty, 12, 108), d = Math.hypot(tx - me.x, ty - me.y), need = Math.hypot(tx - me.ax, ty);
-      want.steer = d < 6 ? 0 : steerTo(tx, ty);
+      const prize = R.loot.kite, L = Math.hypot(me.x - me.ax, me.y) || 1, F = Math.hypot(foe.x - foe.ax, foe.y) || 1;
+      const near = ((me.x - me.ax) * foe.y - me.y * (foe.x - me.ax)) / L;   // how far your kite still is from its string
+      const reach = (foe.y * (me.x - foe.ax) - (foe.x - foe.ax) * me.y) / F; // how far its kite still is from yours
+      const ready = me.strain < 45 && me.health > 30;
+      if (near < 16 && near > -4 && near < B.near - 0.05 && B.mode !== 'flee' && B.mode !== 'strike' && t > B.seen) { // you are coming for its string: it slips away, or turns to meet you
+        B.seen = t + 1.1; if (rnd() < dodge) go('flee', 1.3 + rnd()); else if (ready) go('strike', 4);
+      }
+      B.near = near;
+      if (t > B.until) {
+        const hunting = t > T.bot_hunt_at * sharp, r = rnd();
+        if (prize && me.fresh <= 0 && Math.hypot(prize.x - me.x, prize.y - me.y) < T.bot_greed) go('prize', 2);
+        else if (hunting && ready && foe.attached && r < attack + (foe.strain > 45 ? 0.15 * (n + 1) : 0)) go('strike', 5 + 2 * rnd());
+        else if (hunting && r < attack + T.bot_feint) go('feint', 1.4 + rnd());
+        else go('patrol', 1.6 + 1.6 * rnd());
+      }
+      if (B.mode === 'prize' && !prize) B.until = 0;
+      if (B.mode === 'feint' && reach < 9) go('flee', 1);  // close enough to worry you, then away again
+      let power = 0.55;
+      if (B.mode === 'strike' || B.mode === 'feint') {     // past your string, so its own lies across it, and from above when it can
+        const q = foe.pts[Math.round((0.5 + 0.2 * Math.sin(B.until * 7)) * SEGS)], qx = q.x - me.ax, qy = Math.max(q.y, 8), r = Math.hypot(qx, qy) || 1;
+        B.tx = q.x + 16 * qx / r; B.ty = qy + 16 * qy / r; power = hard;
+      } else if (B.mode === 'flee') { B.tx = me.ax + 34; B.ty = clamp(me.y + (me.y > foe.y ? 18 : -14), 26, SKY_H - 25); power = 0.95; }
+      else if (B.mode === 'prize' && prize) { B.tx = prize.x + 4; B.ty = prize.y; power = 0.8; }
+      else { const u = t * 0.55 + B.ph; B.tx = me.ax + 4 + 30 * Math.sin(u); B.ty = 62 + 15 * Math.sin(2 * u + 0.6); } // a lazy figure of eight
+      const tx = clamp(B.tx, 12, SKY_W - 12), ty = clamp(B.ty, 12, SKY_H - 12), d = Math.hypot(tx - me.x, ty - me.y), need = Math.hypot(tx - me.ax, ty);
+      want.steer = d < 5 ? 0 : steerTo(tx, ty);
       if (me.strain > 62) B.rest = true; else if (me.strain < T.bot_rest) B.rest = false; // out of a fight it never risks the string
-      // Line let out takes the kite downwind, so it lets out enough to spare, then pulls across to where it wants to be.
-      const spare = 8 + 0.15 * Math.max(0, me.x - tx); if (me.line < need + 2) B.run = true; else if (me.line > need + spare || me.line > 135) B.run = false;
-      if (B.run && d > 6) want.reel = T.dheel_rate * (tx > me.x + 6 ? 1 : 0.4); // loose only when the wind goes its way
-      else if (d > 6 && !B.rest && Math.abs(diff(90 - want.steer * T.steer_range, me.hd)) < 40) { want.reel = stroke; want.thumka = d > 18 && rnd() < 0.02; }
+      // It lets out enough line to spare while the kite flies on, then pulls across to where it wants to be.
+      if (me.line < need + 2) B.run = true; else if (me.line > need + 9 || me.line > LINE_MAX - 15) B.run = false;
+      if (B.run && d > 5) want.reel = T.dheel_rate * (need - me.line > 22 && ty > me.y + 8 ? 1 : 0.45);
+      else if (d > 5 && !B.rest && Math.abs(diff(90 - want.steer * T.steer_range, me.hd)) < 45) { want.reel = pullAt(power); want.thumka = B.mode === 'strike' && d > 18 && rnd() < 0.03; }
     }
     B.q.push(want);
     const cmd = B.q.length > delay ? B.q.shift() : { reel: 0, steer: 0, thumka: false };
     while (B.q.length > delay) B.q.shift();
-    B.reel += clamp(cmd.reel - B.reel, -3, 3); B.steer += clamp(cmd.steer - B.steer, -0.12, 0.12);
+    B.reel += clamp(cmd.reel - B.reel, -3, 3); B.steer += clamp(cmd.steer - B.steer, -0.14, 0.14);
     return { reel: B.reel, steer: B.steer, thumka: cmd.thumka };
   }
 
@@ -404,5 +426,5 @@ window.SIM = (() => {
       for (const p of d.pts) if (p.y < -2) p.y = -2;
     }
   }
-  return { tick, newRound, wind, eventFactor, unrest, DT, SKY_W, SKY_H, LINE_MAX, CAP, N, clamp, RAD, diff, draw };
+  return { tick, newRound, wind, eventFactor, unrest, DT, HOME, SKY_W, SKY_H, LINE_MAX, CAP, N, clamp, RAD, diff, draw };
 })();
