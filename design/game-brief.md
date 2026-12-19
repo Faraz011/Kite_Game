@@ -11,6 +11,7 @@
 - After play: "it is looking very dull not much movement and other things , now game are much much realistic and very interaction , attracting , research about these things , use suitable skills and agents and make it better"
 - After play: "can we try something like other layouts like 3d view some very good and high quality by making each component in render bcs the current is very dull like looking on a screen"
 - 3D view: "On your terrace"
+- After play: "did we generated all this in blender , the idea of being on the terrace is good , but we have to significantlhy improve the dynamics of kit , thread and other things"
 
 **Pitch:** Work a charkhi lever to fly a fighter kite on a live string, and out-slide your rival's string until it snaps: Bo-kaata!
 
@@ -27,7 +28,7 @@
 ## Look and references
 - Look: "Sankranti noon": a bright blue sky fading to warm cream over the roofs, white clouds and far-off kites. Two-tone paper kites (marigold and indigo against teal and magenta) with sunlight in the paper and one dark outline. Painted old-city (pol) houses with flat terraces, a cheering crowd and the two flyers with their charkhis. Modelled in Blender and shown as real 3D models, with sunlight, shadows and clouds. Lettering in Baloo 2. Strings and kites have the strongest contrast; red means strain. No emoji, no plain circles.
 - Time of day: noon in round 1, sunset in round 2, night with lanterns, lit windows and fireworks in round 3 *(guessed)*
-- Movement: the kites bend and ripple like paper, strings tremble and glow on a long stroke, and there is wind, birds, other people's kite fights, and a crowd that shouts and cheers. Devices that ask for less motion get less shake
+- Movement: the kite has weight (it winds up, glides, carves, gets tugged when the line goes tight), the thread hangs in the wind and carries real waves, tails trail behind, the flyer hauls hand over hand while a child holds the spinning charkhi. The kites bend and ripple like paper, strings glow on a long stroke, and there is wind, birds, other people's kite fights, and a crowd that shouts and cheers. Devices that ask for less motion get less shake
 - Sound: a live dhol beat and plucked tune that build with the fight, crowd, wind, charkhi and sawing strings *(guessed)*
 - References: real Makar Sankranti kite fighting; no other game *(guessed)*
 - View: 3D, standing on your own terrace behind your flyer, with your family beside you, the city below and the sky ahead · Camera: turns and zooms to keep both kites in view, and leans in for a fight and the cut. The earlier flat side view is still there: V switches to it, and a computer that cannot draw 3D gets it by itself. Thin panels along the edges, the hint at the bottom, and strain drawn as a ring round your kite *(guessed)*
@@ -58,11 +59,12 @@ Three rivals, each with a habit: Chintu lets line run, Bunty pulls, Ustad mixes 
 - [x] Touch, mouse and keyboard
 - [x] Living sky and music: three times of day, cloth kites, crowd, slow motion on the cut, dhol beat that follows the fight
 - [x] 3D terrace view: your roof, flyers, crowd and city as 3D models, kites of bending paper, real clouds
+- [x] Weight: momentum, line that stretches and tugs, rough air, a cut kite that swings down like a leaf, cut string that whips back
 - [x] Loose kites to catch: fresh manjha, a sharper string for 8 seconds
 - [x] Start, pause, results with win streak and kites caught, and mute
 
 ## Keep
--
+- Being on the terrace ("the idea of being on the terrace is good")
 
 ## Avoid
 - A single winning strategy
