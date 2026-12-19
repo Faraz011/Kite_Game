@@ -1,0 +1,160 @@
+# The match server for online 1 vs 1, as one CloudFormation stack.
+# It pairs two players and passes messages between them. The rules run in the two browsers, never here.
+# online/local.cjs runs the very same code on your own computer.
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Patang Pench - online 1 vs 1 match server (WebSocket API, one Lambda, one DynamoDB table)
+
+Resources:
+  Table:                       # who is waiting, which code is whose, who flies against whom; rows delete themselves
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{ AttributeName: pk, AttributeType: S }]
+      KeySchema: [{ AttributeName: pk, KeyType: HASH }]
+      TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }
+
+  Role:                        # what the function may do: its table, its own players, its own log. Nothing else
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{ Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: 'sts:AssumeRole' }]
+      Policies:
+        - PolicyName: match-server
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - { Effect: Allow, Action: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:DeleteItem'], Resource: !GetAtt Table.Arn }
+              - { Effect: Allow, Action: 'execute-api:ManageConnections', Resource: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*' }
+              - { Effect: Allow, Action: ['logs:CreateLogStream', 'logs:PutLogEvents'], Resource: !GetAtt Log.Arn }
+
+  Log:
+    Type: AWS::Logs::LogGroup
+    Properties: { RetentionInDays: 7 }
+
+  Function:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: nodejs22.x
+      Handler: index.handler
+      MemorySize: 256
+      Timeout: 10
+      Role: !GetAtt Role.Arn
+      LoggingConfig: { LogGroup: !Ref Log, LogFormat: JSON, SystemLogLevel: WARN, ApplicationLogLevel: WARN }
+      Environment: { Variables: { TABLE: !Ref Table } }
+      Code:
+        ZipFile: |
+          const { DynamoDBClient, GetItemCommand, PutItemCommand, DeleteItemCommand } = require('@aws-sdk/client-dynamodb');
+          const { ApiGatewayManagementApiClient, PostToConnectionCommand } = require('@aws-sdk/client-apigatewaymanagementapi');
+          const db = new DynamoDBClient({}), TableName = process.env.TABLE, peers = new Map();
+          let api;
+          const key = pk => ({ TableName, Key: { pk: { S: pk } } });
+          const plain = it => it && Object.fromEntries(Object.entries(it).map(([k, v]) => [k, v.S]));
+          const get = async pk => plain((await db.send(new GetItemCommand(key(pk)))).Item);
+          // Deletes a row and returns it; with conn, only if it is that player's. One caller wins, however many try.
+          const take = async (pk, conn) => {
+            const own = conn ? { ConditionExpression: 'conn = :c', ExpressionAttributeValues: { ':c': { S: conn } } } : {};
+            try { return plain((await db.send(new DeleteItemCommand({ ...key(pk), ...own, ReturnValues: 'ALL_OLD' }))).Attributes); }
+            catch (e) { if (e.name === 'ConditionalCheckFailedException') return; throw e; }
+          };
+          const put = async (pk, data, fresh) => {
+            const Item = { pk: { S: pk }, ttl: { N: String(Math.floor(Date.now() / 1000) + 7200) } };
+            for (const k in data) Item[k] = { S: data[k] };
+            try { await db.send(new PutItemCommand({ TableName, Item, ...(fresh && { ConditionExpression: 'attribute_not_exists(pk)' }) })); return true; }
+            catch (e) { if (e.name === 'ConditionalCheckFailedException') return false; throw e; }
+          };
+          const post = async (conn, msg) => { // false: that player is gone
+            try { await api.send(new PostToConnectionCommand({ ConnectionId: conn, Data: JSON.stringify(msg) })); return true; }
+            catch (e) { if (e.name === 'GoneException' || e.$metadata?.httpStatusCode === 410) return false; throw e; }
+          };
+          const pair = async (a, b) => { // a waited, so a holds the match
+            await Promise.all([put('C#' + a.conn, { peer: b.conn }), put('C#' + b.conn, { peer: a.conn })]);
+            if (!await post(a.conn, { t: 'start', host: true, n: b.name })) return false;
+            await post(b.conn, { t: 'start', host: false, n: a.name });
+            return true;
+          };
+          const wait = (pk, me) => put('C#' + me.conn, { wait: pk });
+          const ask = {
+            async quick(me, v) {
+              for (let i = 0; i < 6; i++) {
+                const other = await take('Q#' + v);
+                if (other && other.conn !== me.conn) { if (await pair(other, me)) return; continue; }
+                await wait('Q#' + v, me); // first, so a pairing is never written over
+                if (await put('Q#' + v, me, true)) return post(me.conn, { t: 'wait' });
+              }
+              return post(me.conn, { t: 'busy' });
+            },
+            async host(me, v) {
+              const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+              for (let i = 0; i < 6; i++) {
+                const c = Array.from({ length: 4 }, () => abc[Math.floor(Math.random() * abc.length)]).join(''), pk = 'R#' + v + '#' + c;
+                await wait(pk, me);
+                if (await put(pk, me, true)) return post(me.conn, { t: 'code', c });
+              }
+              return post(me.conn, { t: 'busy' });
+            },
+            async join(me, v, c) {
+              const other = await take('R#' + v + '#' + c);
+              if (!other || other.conn === me.conn || !await pair(other, me)) return post(me.conn, { t: 'none' });
+            },
+          };
+          exports.handler = async ev => {
+            const { connectionId: conn, routeKey, domainName, stage } = ev.requestContext, ok = { statusCode: 200 };
+            if (routeKey === '$connect') return ok;
+            api ||= new ApiGatewayManagementApiClient({ endpoint: `https://${domainName}/${stage}` });
+            if (routeKey === '$disconnect') {
+              const me = await take('C#' + conn);
+              if (me?.wait) await take(me.wait, conn);
+              if (me?.peer) await post(me.peer, { t: 'left' });
+              return ok;
+            }
+            let m; try { m = JSON.parse(ev.body); } catch { return ok; }
+            if (m.a === 'm') { // the fight: pass it on
+              if (!peers.has(conn)) { const me = await get('C#' + conn); if (!me?.peer) return ok; if (peers.size > 5000) peers.clear(); peers.set(conn, me.peer); }
+              if (!await post(peers.get(conn), { t: 'm', d: m.d })) await post(conn, { t: 'left' });
+              return ok;
+            }
+            const word = (s, n) => String(s ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, n);
+            if (Object.hasOwn(ask, m.a)) await ask[m.a]({ conn, name: word(m.n, 12) || 'Player' }, word(m.v, 16), word(m.c, 4).toUpperCase());
+            return ok;
+          };
+
+  Api:
+    Type: AWS::ApiGatewayV2::Api
+    Properties: { Name: patang-pench-online, ProtocolType: WEBSOCKET, RouteSelectionExpression: '$request.body.a' }
+
+  Integration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref Api
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${Function.Arn}/invocations'
+
+  Leave:
+    Type: AWS::ApiGatewayV2::Route
+    Properties: { ApiId: !Ref Api, RouteKey: $disconnect, Target: !Sub 'integrations/${Integration}' }
+
+  Everything:
+    Type: AWS::ApiGatewayV2::Route
+    Properties: { ApiId: !Ref Api, RouteKey: $default, Target: !Sub 'integrations/${Integration}' }
+
+  Stage:                       # the limit also caps what a stranger could cost you
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref Api
+      StageName: live
+      AutoDeploy: true
+      DefaultRouteSettings: { ThrottlingRateLimit: 400, ThrottlingBurstLimit: 400 }
+
+  Permission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref Function
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*'
+
+Outputs:
+  Address:
+    Description: Put this in net.js as LIVE
+    Value: !Sub 'wss://${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}/live'
