@@ -1,0 +1,113 @@
+# The one-shot's small check (check-run/1).
+# Written by one-shot-check.sh --record: the results are /prototype's reading of
+# evidence/self-check.tsv; never edited by hand.
+kind: check-run/1
+engine: web
+browser: "HeadlessChrome/159.0.0.0"
+time: "2026-12-19 00:37:23"
+checks:
+  - id: boots
+    result: pass
+    evidence:
+      - "evidence/self-check.tsv"
+  - id: shot
+    result: pass
+    evidence:
+      - "evidence/play.png"
+  - id: outlines
+    result: pass
+    evidence:
+      - "evidence/figures.png"
+  - id: brief-words
+    result: pass
+    evidence:
+      - "evidence/brief-words.tsv"
+  - id: emoji
+    result: pass
+    evidence:
+      - "evidence/self-check.tsv"
+  - id: nearest-game
+    result: pass
+    evidence:
+      - "evidence/nearest-game.txt"
+brief_checklist:
+  - id: L1
+    result: pass
+    evidence: "evidence/figures.png"
+    item: "Look: \"Sankranti noon\": pale warm sky from cream to light blue, two-tone paper kites (red, marigold, teal, magenta) with one dark outline, and flat rooftops with a crowd at the bottom edge. Strings and kites have the strongest contrast; red means strain. Every figure drawn, no emoji, no plain circles."
+  - id: L2
+    result: pass
+    evidence: "evidence/figures.png"
+    item: "References: real Makar Sankranti kite fighting; no other game *(guessed)*"
+  - id: L3
+    result: pass
+    evidence: "index.html:460"
+    item: "View: 2D side view · Camera: follows your kite and zooms to keep both kites in view *(guessed)*"
+  - id: F1
+    result: pass
+    evidence: "sim.js:123"
+    item: "Lever flight: spin, surge, thumka, kanni flip"
+  - id: F2
+    result: pass
+    evidence: "sim.js:102"
+    item: "String with slack, strain, warning and snap"
+  - id: F3
+    result: pass
+    evidence: "sim.js:38"
+    item: "Wind with rolling gusts and lulls"
+  - id: F4
+    result: pass
+    evidence: "sim.js:192"
+    item: "Pench with khench, dheel and upar-se, named after each cut"
+  - id: F5
+    result: pass
+    evidence: "sim.js:253"
+    item: "One bot rival that plays by the same rules"
+  - id: F6
+    result: pass
+    evidence: "index.html:89"
+    item: "Touch, mouse and keyboard"
+  - id: F7
+    result: pass
+    evidence: "index.html:517"
+    item: "Start, pause, results and mute, with simple sound"
+  - id: M1
+    result: pass
+    evidence: "evidence/play.png"
+    item: "Your kite is already up."
+  - id: M2
+    result: pass
+    evidence: "index.html:419"
+    item: "Prompts teach one thing at a time: let go and the nose spins; pull when it points where you want to go; tap for thumka."
+  - id: M3
+    result: pass
+    evidence: "index.html:473"
+    item: "The rival drifts in, the strings cross, sparks fly off the losing string, and health bars show who is winning."
+  - id: M4
+    result: not_run
+    mark: not assessed
+    why: "The brief's \"guessed\" mark, not a thing to build"
+    item: "*(guessed)*"
+  - id: C1
+    result: pass
+    evidence: "config.js:47"
+    item: "The bot starts hunting your string about 15 s in."
+  - id: C2
+    result: pass
+    evidence: "config.js:48"
+    item: "It reacts with a human delay and can snap its own string."
+  - id: C3
+    result: pass
+    evidence: "config.js:51"
+    item: "Lose your string and you lose the round; the bot gets sharper each round."
+  - id: C4
+    result: not_run
+    mark: not assessed
+    why: "The brief's \"guessed\" mark, not a thing to build"
+    item: "*(guessed)*"
+measures:
+  - id: step-time
+    value: 3.400
+    unit: ms
+    by: browser
+    detail: "mean 0.114 ms, slowest 3.400 ms, 372 steps"

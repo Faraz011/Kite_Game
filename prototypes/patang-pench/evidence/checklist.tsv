@@ -1,0 +1,18 @@
+L1	pass	evidence/figures.png	Cream-to-blue sky, drawn kites with one outline, crowd on the roofs; kites use indigo, marigold, teal and magenta, because red is kept for strain
+L2	pass	evidence/figures.png	Patang, tukkal, charkhi and rooftop crowd
+L3	pass	index.html:460	Side view; the camera fits both kites and zooms
+F1	pass	sim.js:123	Spin, surge, thumka and flip; flip and thumka seen working by touch
+F2	pass	sim.js:102	Slack, strain, warning at 80 and snap; snaps seen in stepped rounds
+F3	pass	sim.js:38	Gusts and lulls roll across from the left
+F4	pass	sim.js:192	Cuts named, seen: Cut by khench from above, Cut by dheel from above
+F5	pass	sim.js:253	The rival sends the same lever input through the same rules
+F6	pass	index.html:89	Touch tried with synthetic events, keys by the check; mouse shares the touch code
+F7	pass	index.html:517	Title, pause, win, loss and mute screens are built; nobody has heard the sound
+M1	pass	evidence/play.png	The round starts with the kite 20 m up
+M2	pass	index.html:419	One prompt at a time, gone once done
+M3	pass	index.html:473	Strings crossed with health bars at about 25 s in a stepped match
+M4	not_assessed	-	The brief's "guessed" mark, not a thing to build
+C1	pass	config.js:47	15 s in round 1
+C2	pass	config.js:48	0.3 s of delay; it snapped its own string in stepped rounds
+C3	pass	config.js:51	Delay and aim error x0.8 each round; first to 2
+C4	not_assessed	-	The brief's "guessed" mark, not a thing to build
