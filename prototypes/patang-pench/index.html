@@ -19,6 +19,8 @@
 <script src="config.js"></script>
 <script src="sim.js"></script>
 <script src="assets/art.js"></script>
+<script src="sound.js"></script>
+<script src="look.js"></script>
 <script>
 'use strict';
 // The one-shot's starter: only what the checks read. Keep the fixed step, the clock hook,
@@ -46,14 +48,15 @@ const events = []; // window.game.events: anything the game wants a run to see
 
 // ---- Screen ---------------------------------------------------------------------------
 const canvas = document.getElementById('game');
-const ctx = canvas.getContext('2d');
+const main = canvas.getContext('2d');
+let ctx = main; // drawHUD points it at a stored picture for a moment
 function fit() { // fills the window at any size and pixel ratio
   const ar = Math.max(0.45, Math.min(2.3, innerWidth / Math.max(1, innerHeight)));
   const short = Math.max(720, Math.min(900, Math.min(innerWidth, innerHeight) * 0.85)); // a bigger window shows more sky, not bigger panels
   if (ar >= 1) { H = Math.round(Math.max(short, 1180 / ar)); W = Math.round(H * ar); } else { W = Math.round(short); H = Math.round(W / ar); }
   const k = Math.min(innerWidth / W, innerHeight / H);
   const s = PIXEL ? Math.max(1, Math.floor(k)) : k;
-  const r = PIXEL ? 1 : s * (devicePixelRatio || 1);
+  const r = PIXEL ? 1 : s * Math.min(2, devicePixelRatio || 1); // more than 2 costs a phone a lot and shows little
   canvas.width = Math.round(W * r); canvas.height = Math.round(H * r);
   canvas.style.width = Math.round(W * s) + 'px'; canvas.style.height = Math.round(H * s) + 'px';
   canvas.style.marginTop = Math.max(0, Math.floor((innerHeight - H * s) / 2)) + 'px';
@@ -83,7 +86,7 @@ addEventListener('blur', () => { down.clear(); letGo(); });
 let L = 0.35, leverPid = null, leverY = 0, usedTouch = false, notched = false;
 const gestures = new Map(); // pointer id -> where and when it went down
 const leverBox = () => { const len = Math.min(H * 0.46, 400), bot = H - (W > H ? 74 : 170), top = bot - len; return { x: W - 46, top, bot, len: bot - top }; };
-const ICONS = () => [{ code: 'KeyP', x: W - 40, y: 106 }, { code: 'KeyM', x: W - 98, y: 106 }];
+const ICONS = () => [{ code: 'KeyP', x: W - 40, y: 142 }, { code: 'KeyM', x: W - 98, y: 142 }];
 function letGo() { leverPid = null; gestures.clear(); }
 function at(e) { // window pixels to logical pixels
   const r = canvas.getBoundingClientRect();
@@ -133,7 +136,8 @@ function startAudio() {
   if (!audio) {
     const ac = window.GAME_AUDIO || new (window.AudioContext || window.webkitAudioContext)(); // a check may inject one
     const out = ac.createGain(); out.gain.value = muted ? 0 : tune.volume;
-    out.connect(ac.destination); audio = { ac, out };
+    const lift = ac.createGain(), cap = ac.createDynamicsCompressor(); lift.gain.value = 2.6; cap.threshold.value = -8; cap.ratio.value = 12; // louder, and a big cut never clips
+    out.connect(lift); lift.connect(cap); cap.connect(ac.destination); audio = { ac, out }; SOUND.open(ac, out);
   }
   if (audio.ac.state === 'suspended') audio.ac.resume();
 }
@@ -147,45 +151,11 @@ function tone(freq, dur, type = 'square', vol = 0.3) {
   o.connect(g).connect(audio.out); o.start(t); o.stop(t + dur);
 }
 
-// ---- Sound made of one noise loop and a few tones ---------------------------------------------
-let bed = null;
-function noiseSource(ac) {
-  const b = ac.createBuffer(1, ac.sampleRate, ac.sampleRate), d = b.getChannelData(0); let n = 7;
-  for (let i = 0; i < d.length; i++) { n = (Math.imul(n, 1103515245) + 12345) | 0; d[i] = n / 2147483648; }
-  const s = ac.createBufferSource(); s.buffer = b; s.loop = true; return s;
-}
-function soundscape() { // wind, charkhi and the zip of sawing strings follow the game
-  if (!audio) return;
-  const ac = audio.ac;
-  if (!bed) {
-    const src = noiseSource(ac); bed = {};
-    for (const [k, f, q] of [['wind', 400, 0.7], ['reel', 1800, 4], ['zip', 2600, 6], ['crowd', 900, 0.8]]) {
-      const fl = ac.createBiquadFilter(), g = ac.createGain();
-      fl.type = 'bandpass'; fl.frequency.value = f; fl.Q.value = q; g.gain.value = 0;
-      src.connect(fl).connect(g).connect(audio.out); bed[k] = { fl, g };
-    }
-    src.start();
-  }
-  const on = scene === 'play', R = state.R, k = R.kites[0], set = (n, v, f) => {
-    bed[n].g.gain.setTargetAtTime(on ? v : 0, ac.currentTime, 0.06);
-    if (f) bed[n].fl.frequency.setTargetAtTime(f, ac.currentTime, 0.06);
-  };
-  const w = SIM.wind(R, k.x, k.y);
-  set('wind', 0.02 + w * 0.012, 250 + w * 40);
-  set('reel', k.attached ? Math.abs(k.lineSpeed) * 0.018 : 0, 1200 + Math.abs(k.lineSpeed) * 160);
-  const P = R.pench, fast = Math.max(R.kites[0].slide, R.kites[1].slide);
-  set('zip', P.crossings.length ? 0.1 + Math.min(0.5, P.edge * 0.05 || 0) : 0, 1500 + fast * 220);
-  set('crowd', R.outcome ? Math.max(0, 0.7 - state.cutT * 0.2) : 0.015, 900);
-}
-function snapSound(won) {
-  tone(1800, 0.06, 'sawtooth', 0.5); tone(240, 0.25, 'square', 0.4);
-  const notes = won ? [392, 523, 659, 784] : [330, 262, 196];
-  if (audio && !muted) notes.forEach((f, i) => {
-    const t = audio.ac.currentTime + 0.12 + i * 0.12, o = audio.ac.createOscillator(), g = audio.ac.createGain();
-    o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.4, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
-    o.connect(g).connect(audio.out); o.start(t); o.stop(t + 0.32);
-  });
+// ---- Sound follows the game (sound.js makes it) ---------------------------------------------------
+function soundscape() {
+  const R = state.R, k = R.kites[0], P = R.pench, play = scene === 'play';
+  SOUND.frame({ on: play && k.attached, menu: scene === 'title', quiet: scene === 'pause', wind: play ? SIM.wind(R, k.x, k.y) : 5, flap: play ? 1 - k.tension : 0, reel: Math.abs(k.lineSpeed),
+    slide: Math.max(R.kites[0].slide, R.kites[1].slide), edge: P.crossings.length ? P.edge || 0 : -1, fight: play ? state.fight : 0, cheer: play ? state.cheer : scene === 'results' ? 0.5 : 0 });
 }
 
 // ---- Look: "Sankranti noon". Strings and kites strongest; red only for strain and danger -------
@@ -195,7 +165,7 @@ const RIVAL = { main: '#0a8f8a', second: '#d81e78', string: '#00625f', name: 'Ri
 const SKIN = [YOU, RIVAL];
 const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches; // no shake, no flash
 const fxRng = { s: 99 }, fx = () => SIM.draw(fxRng); // sparks and streaks only, never the rules
-let sparks = [], streaks = [], shake = 0, popups = [], scraps = [];
+let sparks = [], streaks = [], shake = 0, kick = { x: 0, y: 0 }, popups = [], scraps = [];
 const cam = { x: 88, y: 40, s: 9, px: 88, py: 40, ps: 9 };
 const lerp = (a, b, f) => a + (b - a) * f;
 const mod = (a, n) => ((a % n) + n) % n;
@@ -206,13 +176,16 @@ const sx = x => (x - view.x) * view.s + W / 2, sy = y => H / 2 - (y - view.y) * 
 
 // Sprites rendered from the Blender models (assets/art.js). ppu: how many pixels one model unit gets.
 for (const a of Object.values(ART)) { a.im = new Image(); a.im.src = a.src; }
-function sprite(name, frame, x, y, ppu, rot = 0, flip = 1) { // its own origin lands on x, y
+function sprite(name, frame, x, y, ppu, rot = 0, flip = 1, bright = false) { // its own origin lands on x, y
   const a = ART[name], f = mod(Math.floor(frame), a.n), k = ppu / a.ppu;
   if (!a.im.complete || !a.im.naturalWidth) return;
   ctx.save(); ctx.translate(x, y); if (rot) ctx.rotate(rot); ctx.scale(k * flip, k);
-  ctx.drawImage(a.im, (f % a.cols) * a.w, Math.floor(f / a.cols) * a.h, a.w, a.h, -a.ox, -a.oy, a.w, a.h); ctx.restore();
+  ctx.drawImage(bright ? a.im : sheetOf(a), (f % a.cols) * a.w, Math.floor(f / a.cols) * a.h, a.w, a.h, -a.ox, -a.oy, a.w, a.h); ctx.restore();
 }
-function drawKite(x, y, hd, skin, size, wob = 0) { sprite(skin.kite, state.clock * 14 + (skin === RIVAL ? 5 : 0), x, y, size, -(hd - 90) * SIM.RAD + wob); }
+function drawKite(x, y, hd, skin, size) { drawCloth(null, x, y, hd, skin, size, cloth[skin === RIVAL ? 1 : 0]); }
+function idleCloth(dt) { // kites on the title and end screens breathe in the wind too
+  cloth.forEach((c, i) => { const t = state.clock; c.roll = Math.sin(t * 1.9 + i * 2) * 0.45; c.bow = 0.35 + 0.2 * Math.sin(t * 1.3 + i); c.rip = 0.4 + 0.2 * Math.sin(t * 0.9 + i); c.ph += dt * 13; });
+}
 function drawCrowd(id, x, y, h, cheer) { // feet at x, y; six people, each with an idle and a cheer loop
   const who = mod(id, 6), t = state.clock + hash(id) * 5;
   sprite('crowd', who * 14 + (cheer ? 6 + Math.floor(t * 12) % 8 : Math.floor(t * 6) % 6), x, y, h / 1.95, 0, hash(id + 50) < 0.5 ? -1 : 1);
@@ -224,25 +197,6 @@ function flyerHand(x, y, h, i) { // the hand that holds the string, in step with
 function drawFlyer(x, y, h, i) { sprite(SKIN[i].flyer, flyFrame(i), x, y, h / 1.95); }
 function drawSpool(x, y, r, turn) { sprite('charkhi', turn * 24, x, y, r / 0.52); }
 
-function drawSky() {
-  const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#4aa9dd'); g.addColorStop(0.5, '#a3d8ea'); g.addColorStop(0.82, '#e6f0e2'); g.addColorStop(1, '#fdebc4');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  const X = W * 0.27, Y = H * 0.24, s = ctx.createRadialGradient(X, Y, 10, X, Y, 380);
-  s.addColorStop(0, 'rgba(255,253,240,1)'); s.addColorStop(0.09, 'rgba(255,251,228,.95)'); s.addColorStop(0.13, 'rgba(255,247,214,.5)'); s.addColorStop(1, 'rgba(255,247,214,0)');
-  ctx.fillStyle = s; ctx.fillRect(0, 0, W, H);
-  for (let i = 0; i < 7; i++) { // clouds: small ones far and slow, big ones near
-    const near = i % 3 === 2 ? 1 : 0, u = near ? 34 + hash(i) * 10 : 13 + hash(i) * 9, span = W + 700;
-    const x = mod(i * 397 + state.clock * (near ? 9 : 4) - view.x * view.s * (near ? 0.16 : 0.07), span) - 350;
-    ctx.globalAlpha = near ? 0.92 : 0.75; sprite('cloud', i, x, H * (0.16 + 0.5 * hash(i + 9)) + view.y * (near ? 1.6 : 0.8), u, 0, i % 2 ? -1 : 1);
-  }
-  for (let i = 0; i < 10; i++) { // other people's kites, far off in the haze, each on its thread
-    const span = W + 160, x = mod(i * 271 + state.clock * (3 + i % 3) - view.x * 2.4, span) - 80, size = 10 + hash(i + 3) * 9;
-    const y = 80 + hash(i + 21) * H * 0.5 + Math.sin(state.clock * 0.6 + i) * 8 + view.y * 0.9, r = Math.sin(state.clock * 0.5 + i * 2) * 0.4;
-    ctx.globalAlpha = 0.3; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x - 10, y + 70, x - 60, y + 130); ctx.stroke();
-    ctx.globalAlpha = 0.8; sprite('farKite', i, x, y, size, r);
-  }
-  ctx.globalAlpha = 1; drawCity();
-}
 function drawCity() { // two hazy layers behind the rooftops; they move less than what is near
   const ground = H - ground0(), rise = sy(0) - ground;
   const far = ground + rise * 0.12 + 22; // temples, clock towers and palms
@@ -250,10 +204,11 @@ function drawCity() { // two hazy layers behind the rooftops; they move less tha
     sprite('landmark', [0, 3, 1, 3, 2, 3][mod(i * 5 + Math.floor(i / 6), 6)], i * 170 - o + hash(i) * 60, far + 14, 13 + hash(i + 4) * 4);
   const mid = ground + rise * 0.2 + 12, u = 11, step = u * 10, o = view.x * view.s * 0.5;
   if (mid < H + 60) for (let i = Math.floor(o / step) - 1; i * step - o < W + step; i++) {
-    const y = mid - hash(i + 70) * 26, x = i * step - o; ctx.fillStyle = '#cfd0cb'; ctx.fillRect(x - step / 2, y + 7 * u, step, H);
+    const y = mid - hash(i + 70) * 26, x = i * step - o; ctx.fillStyle = mood === 'night' ? '#2b2c5c' : mood === 'dusk' ? '#b87878' : '#cfd0cb'; ctx.fillRect(x - step / 2, y + 7 * u, step, H);
     sprite('houseFar', Math.floor(hash(i + 31) * 6), x, y + 7.2 * u, u);
+    if (M.lamps) for (let j = 0; j < 3; j++) if (hash(i * 5 + j) > 0.3) later(x + (j - 1) * step * 0.28, y + (2.2 + hash(i + j) * 2.4) * u, 21, '255,190,100', M.lamps * 0.95);
   }
-  const g = ctx.createLinearGradient(0, mid - 60, 0, mid + 80); g.addColorStop(0, 'rgba(255,242,214,0)'); g.addColorStop(1, 'rgba(255,242,214,.6)');
+  shine(); const g = ctx.createLinearGradient(0, mid - 60, 0, mid + 80); g.addColorStop(0, `rgba(${M.haze},0)`); g.addColorStop(1, `rgba(${M.haze},.6)`);
   ctx.fillStyle = g; ctx.fillRect(0, mid - 60, W, H);
 }
 function drawWind(R) { // streaks ride the wind; a gust front shows as a band of them
@@ -261,8 +216,8 @@ function drawWind(R) { // streaks ride the wind; a gust front shows as a band of
   for (const p of streaks) {
     const f = SIM.eventFactor(R.wind, p.x, R.tick * SIM.DT), x = sx(p.x), y = sy(p.y);
     if (x < -80 || x > W + 80) continue;
-    ctx.strokeStyle = `rgba(255,255,255,${SIM.clamp(0.4 + (f - 1) * 1.1, 0.08, 0.95)})`; ctx.lineWidth = f > 1.1 ? 4 : 2.2;
-    const len = 26 * f * f + 12; ctx.beginPath(); ctx.moveTo(x - len, y + 2); ctx.bezierCurveTo(x - len * 0.6, y - 6, x - len * 0.3, y + 5, x, y); ctx.stroke();
+    ctx.strokeStyle = `rgba(255,255,255,${SIM.clamp(0.16 + (f - 1) * 0.65, 0.05, 0.42) * (mood === 'night' ? 0.6 : 1)})`; ctx.lineWidth = f > 1.1 ? 2.4 : 1.5;
+    const len = 46 * f * f + 20; ctx.beginPath(); ctx.moveTo(x - len, y + 2); ctx.bezierCurveTo(x - len * 0.6, y - 4, x - len * 0.3, y + 3, x, y); ctx.stroke();
   }
 }
 const ground0 = () => W > H ? 104 : Math.round(H * 0.2); // the flyers' hands sit this far above the bottom edge, at the lowest view
@@ -270,7 +225,7 @@ const HOUSE = 25; // metres of roof each house covers
 const flyerH = () => SIM.clamp(view.s * 6.4, 46, 78), flyerFeet = h => sy(0) + 0.677 * h; // the rules start the string at the hand
 function storeys(look, x, y, u) { // more floors below the painted two, down to the bottom edge
   const a = ART.house, k = u / a.ppu, f = 3.36 * a.ppu; if (!a.im.naturalWidth) return;
-  for (y -= 2 * k; y < H; y += f * k) ctx.drawImage(a.im, (look % a.cols) * a.w, (Math.floor(look / a.cols) + 1) * a.h - f, a.w, f, x - a.ox * k, y, a.w * k, f * k + 1);
+  for (y -= 2 * k; y < H; y += f * k) ctx.drawImage(sheetOf(a), (look % a.cols) * a.w, (Math.floor(look / a.cols) + 1) * a.h - f, a.w, f, x - a.ox * k, y, a.w * k, f * k + 1);
 }
 function drawRoofs(R) {
   const u = view.s * HOUSE / 10, fh = flyerH(), feet = flyerFeet(fh), T = feet + 0.35 * u, cheer = !!R.outcome, ch = SIM.clamp(view.s * 5, 34, 60);
@@ -283,24 +238,23 @@ function drawRoofs(R) {
     for (let j = 0; j < 3; j++) {
       const id = i * 3 + j, px = x + w * (-0.31 + j * 0.31 + (hash(id) - 0.5) * 0.12);
       if (R.kites.some(k => Math.abs(sx(k.ax) - px) < fh * 0.75)) continue;
-      drawCrowd(id * 7 + 3, px, top - 0.28 * u, ch, cheer || hash(id + Math.floor(state.clock / 3) * 17) < 0.12);
+      drawCrowd(id * 7 + 3, px, top - 0.28 * u, ch, cheer || hash(id + Math.floor(state.clock / 1.6) * 17) < 0.12 + state.cheer * 0.85);
     }
     for (const k of mine) drawFlyer(sx(k.ax) - 0.34 * fh / 1.95, feet, fh, k.id);
-    sprite('front', look, x, ground, u);
+    sprite('front', look, x, ground, u); roofLamps(x, w, top - 0.15 * u, i);
   }
+  shine();
 }
-function ropePath(pts) {
-  const X = p => sx(lerp(p.px, p.x, blend)), Y = p => sy(lerp(p.py, p.y, blend)), n = pts.length;
-  ctx.beginPath(); ctx.moveTo(X(pts[0]), Y(pts[0]));
-  for (let i = 1; i < n - 1; i++) ctx.quadraticCurveTo(X(pts[i]), Y(pts[i]), (X(pts[i]) + X(pts[i + 1])) / 2, (Y(pts[i]) + Y(pts[i + 1])) / 2);
-  ctx.lineTo(X(pts[n - 1]), Y(pts[n - 1]));
-}
-function strokeString(skin, f, hot, slide) { // the path is set; glints on the glass coat run with the string
+function ropePath(pts) { livePath(null, pts); }
+function strokeString(skin, f, hot, slide, heat = 0, fresh = 0) { // the path is set; glints on the glass coat run with the string
   ctx.lineJoin = ctx.lineCap = 'round';
   ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 7.5; ctx.stroke();
+  if (heat > 0.1) { ctx.globalAlpha = heat * 0.4; ctx.strokeStyle = '#ff8a1c'; ctx.lineWidth = 7 + heat * 9; ctx.stroke(); ctx.globalAlpha = heat; ctx.strokeStyle = '#ffc24a'; ctx.lineWidth = 8; ctx.stroke(); ctx.globalAlpha = 1; } // a long stroke: the string glows hot, its own colour still inside
   ctx.strokeStyle = skin.string; ctx.lineWidth = 4; ctx.stroke();
   if (f > 0) { ctx.globalAlpha = f; ctx.strokeStyle = RED; ctx.lineWidth = hot ? 6 : 4.5; ctx.stroke(); ctx.globalAlpha = 1; }
-  ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 1.6; ctx.setLineDash([5, 27]); ctx.lineDashOffset = -slide * 9; ctx.stroke(); ctx.setLineDash([]);
+  ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 1.6; ctx.setLineDash([5, 27]); ctx.lineDashOffset = -slide * 9; ctx.stroke();
+  if (fresh > 0) { ctx.strokeStyle = '#ffe25a'; ctx.lineWidth = 3.4; ctx.setLineDash([3, 13]); ctx.lineDashOffset = -slide * 14 - state.clock * 60; ctx.globalAlpha = 0.6 + 0.4 * Math.sin(state.clock * 14); ctx.stroke(); ctx.globalAlpha = 1; }
+  ctx.setLineDash([]);
 }
 function drawString(k, skin) {
   const f = SIM.clamp((k.strain - 40) / 40, 0, 1), hot = k.strain >= 80, h = flyerH(), X = sx(k.ax);
@@ -310,7 +264,7 @@ function drawString(k, skin) {
     ctx.lineCap = 'round'; ctx.strokeStyle = skin.string; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.moveTo(X - 0.3 * h / 1.95, flyerFeet(h) - 0.95 * h / 1.95); ctx.lineTo(p.x, p.y); ctx.lineTo(X, sy(0)); ctx.stroke();
   }
-  ropePath(k.pts); strokeString(skin, f, hot, state.slide[k.id]); ctx.restore();
+  const c = state.R.pench.crossings[0]; livePath(k, k.pts, c && [sx(c.x), sy(c.y)]); strokeString(skin, f, hot, state.slide[k.id], k.heat * (c ? 1 : 0.5), k.fresh); ctx.restore();
 }
 function bar(x, y, w, h, f, c) { // string left on the spool: the winds show as slanted threads
   ctx.fillStyle = INK; ctx.beginPath(); ctx.roundRect(x - 3, y - 3, w + 6, h + 6, 7); ctx.fill();
@@ -322,15 +276,17 @@ function bar(x, y, w, h, f, c) { // string left on the spool: the winds show as 
 }
 function drawWorld() {
   const R = state.R, a = ALPHA;
-  blend = scene === 'play' ? (state.half + a) / 2 : 1;
+  blend = scene === 'play' ? Math.min(1, (state.half + a * state.rate) / 2) : 1;
   view = { x: lerp(cam.px, cam.x, a), y: lerp(cam.py, cam.y, a), s: lerp(cam.ps, cam.s, a) };
   drawSky();
-  ctx.save(); if (shake > 0 && !CALM) ctx.translate((fx() - 0.5) * shake, (fx() - 0.5) * shake);
-  drawWind(R); drawRoofs(R);
+  ctx.save(); if (shake > 0 && !CALM) ctx.translate((fx() - 0.5) * shake + kick.x, (fx() - 0.5) * shake + kick.y);
+  drawWind(R); drawBirds(); drawRoofs(R);
   if (scene === 'over' || scene === 'results') { ctx.restore(); return; } // the end screens show only the sky and the crowd
   for (const d of R.debris) { ctx.globalAlpha = SIM.clamp(1.6 - state.cutT * 0.6, 0, 1); ropePath(d.pts); ctx.strokeStyle = SKIN[d.id].string; ctx.lineWidth = 3; ctx.stroke(); }
   ctx.globalAlpha = 1;
+  for (const k of [R.kites[1], R.kites[0]]) { if (k.attached) drawTrail(k, SKIN[k.id]); }
   for (const k of [R.kites[1], R.kites[0]]) if (k.attached) drawString(k, SKIN[k.id]);
+  drawLoot(R);
   const c = R.pench.crossings[0];
   if (c) { // the strings' bite: brighter as one side saws faster
     const X = sx(c.x), Y = sy(c.y), r = 26 + Math.min(34, (R.pench.edge || 0) * 3) + fx() * 8, g = ctx.createRadialGradient(X, Y, 1, X, Y, r);
@@ -338,15 +294,15 @@ function drawWorld() {
   }
   for (const k of [R.kites[1], R.kites[0]]) {
     if (k.free > 5) continue;
-    const x = sx(lerp(k.px, k.x, blend)), y = sy(lerp(k.py, k.y, blend)), hd = lerp(k.phd, k.hd, blend), size = SIM.clamp(view.s * 5.2, 40, 68);
+    const x = sx(lerp(k.px, k.x, blend)), y = sy(lerp(k.py, k.y, blend)), hd = lerp(k.phd, k.hd, blend), size = SIM.clamp(view.s * 5.4, 42, 78);
     if (k.id === 0 && k.attached && !R.outcome) { // where the nose points: what a pull will do
       const loose = 1 - k.tension, c = Math.cos(hd * SIM.RAD), s = -Math.sin(hd * SIM.RAD), r = size * (k.strain < 15 ? 1.15 : 1.6), len = 54;
-      ctx.strokeStyle = INK; ctx.fillStyle = INK; ctx.globalAlpha = 0.45 + 0.45 * loose; ctx.lineWidth = 4; ctx.setLineDash([9, 8]);
+      ctx.strokeStyle = M.ink; ctx.fillStyle = M.ink; ctx.globalAlpha = 0.45 + 0.45 * loose; ctx.lineWidth = 4; ctx.setLineDash([9, 8]);
       ctx.beginPath(); ctx.moveTo(x + c * r, y + s * r); ctx.lineTo(x + c * (r + len), y + s * (r + len)); ctx.stroke(); ctx.setLineDash([]);
       ctx.save(); ctx.translate(x + c * (r + len + 8), y + s * (r + len + 8)); ctx.rotate(Math.atan2(s, c));
       ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-7, 9); ctx.lineTo(-7, -9); ctx.closePath(); ctx.fill(); ctx.restore(); ctx.globalAlpha = 1;
     }
-    drawKite(x, y, hd, SKIN[k.id], size, Math.sin(state.clock * 11 + k.id) * 0.03 * (1 + k.tension));
+    drawCloth(k, x, y, hd, SKIN[k.id], size);
     if (k.id === 0 && k.attached && !R.outcome) drawStrain(k, x, y, size * 1.42);
   }
   ctx.lineCap = 'round';
@@ -354,7 +310,7 @@ function drawWorld() {
     ctx.strokeStyle = p.c; ctx.globalAlpha = Math.min(1, p.life * 4); ctx.lineWidth = 3.5;
     ctx.beginPath(); ctx.moveTo(sx(p.x), sy(p.y)); ctx.lineTo(sx(p.x - p.vx * 0.05), sy(p.y - p.vy * 0.05)); ctx.stroke();
   }
-  ctx.globalAlpha = 1; drawScraps();
+  ctx.globalAlpha = 1; drawScraps(); drawWisps();
   if (R.outcome && state.cutT < 0.6) { // the snap: one ring, one blink of light
     const t = state.cutT / 0.6; ctx.globalAlpha = 1 - t; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 16 * (1 - t) + 1;
     ctx.beginPath(); ctx.arc(sx(R.outcome.x), sy(R.outcome.y), 20 + 240 * Math.sqrt(t), 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
@@ -364,8 +320,21 @@ function drawWorld() {
     R.kites.forEach((k, i) => { const on = R.pench.loser === i; bar(x - 48, y + i * 21 + (on && !CALM ? (fx() - 0.5) * 3 : 0), 96, 12, k.health / 100, on ? RED : SKIN[i].main); });
   }
   for (const p of popups) { ctx.globalAlpha = Math.min(1, p.life); label(p.s, sx(p.x), sy(p.y) - 70 - (1.6 - p.life) * 24, 30, INK); }
-  ctx.globalAlpha = 1; ctx.restore();
+  ctx.globalAlpha = 1; ctx.restore(); drawShouts();
   if (R.outcome && state.cutT < 0.14 && !CALM) { ctx.fillStyle = `rgba(255,255,255,${0.55 * (1 - state.cutT / 0.14)})`; ctx.fillRect(0, 0, W, H); }
+}
+function drawLoot(R) { // a kite somebody else lost: gold light, a torn thread to catch, an arrow when it is off screen
+  const O = R.loot.kite; if (!O || R.outcome) return;
+  const x = sx(lerp(O.px, O.x, blend)), y = sy(lerp(O.py, O.y, blend)), t = state.clock, pulse = 0.5 + 0.5 * Math.sin(t * 5), m = view.s;
+  if (x < -30 || x > W + 30 || y < 70) {
+    const X = SIM.clamp(x, 44, W - 130), Y = SIM.clamp(y, 150, H - 130); ctx.save(); ctx.translate(X, Y); ctx.rotate(Math.atan2(y - Y, x - X)); ctx.scale(1 + pulse * 0.15, 1 + pulse * 0.15); ctx.fillStyle = '#ffd23c'; ctx.strokeStyle = INK; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(22, 0); ctx.lineTo(-12, 16); ctx.lineTo(-5, 0); ctx.lineTo(-12, -16); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore(); return;
+  }
+  ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 5; ctx.lineCap = 'round'; const tail = () => { ctx.beginPath(); ctx.moveTo(x, y); ctx.bezierCurveTo(x - 2 * m, y + 2 * m + Math.sin(t * 5) * 8, x - 3 * m, y + 4 * m, x - 5 * m, y + 6 * m + Math.sin(t * 4) * 12); ctx.stroke(); };
+  tail(); ctx.strokeStyle = '#e0a400'; ctx.lineWidth = 2.6; tail();
+  ctx.globalAlpha = 0.55 + 0.3 * pulse; ctx.drawImage(glow('255,214,70'), x - 92, y - 92, 184, 184); ctx.globalAlpha = 1;
+  sprite('farKite', O.n, x, y, 42, Math.sin(t * 2.2 + O.ph) * 0.6, 1, true);
+  if (O.t < 3.5 || state.save.caught < 2) label('Loose kite!', SIM.clamp(x, 84, W - 160), y - 58, 26, INK);
 }
 function drawScraps() { // torn kite paper, flat squares that turn edge-on as they fall
   for (const p of scraps) {
@@ -393,24 +362,47 @@ function plate(x, y, w, h, side, c) { // a name plate with a swallow tail in the
   ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(X(w - 24), y + 6); ctx.lineTo(X(w + 13), y + 6); ctx.lineTo(X(w), y + h / 2); ctx.lineTo(X(w + 13), y + h - 6); ctx.lineTo(X(w - 24), y + h - 6); ctx.closePath(); ctx.fill(); ctx.stroke();
   panel(x, y, w, h);
 }
-function drawHUD() { // thin strips along the edges: the sky is for the kites
-  const R = state.R, wide = W > H, pw = wide ? 268 : 218, ph = 58;
+let hudArt = null, hudKey = '', hudCtx = null;
+const LIVE = CHEAP || params.get('manual') === '1'; // a check reads the words as they are drawn
+function drawHUD() { // thin strips along the edges: the sky is for the kites. What rarely changes is drawn once and kept
+  const R = state.R, b = leverBox(), wind = SIM.wind(R, R.kites[0].x, R.kites[0].y);
+  if (LIVE) drawPlates(R, wind);
+  else {
+    const key = [canvas.width, canvas.height, W, R.round, wind.toFixed(0), state.wins, scene, muted, usedTouch, R.kites.map(k => k.fresh > 0)].join();
+    if (key !== hudKey) {
+      hudKey = key; if (!hudArt) { hudArt = document.createElement('canvas'); hudCtx = hudArt.getContext('2d'); } hudArt.width = canvas.width; hudArt.height = canvas.height;
+      const r = canvas.width / W; hudCtx.setTransform(r, 0, 0, r, 0, 0); ctx = hudCtx; drawPlates(R, Math.round(wind)); ctx = main;
+    }
+    const r = canvas.width / W, part = (x, y, w, h) => ctx.drawImage(hudArt, x * r, y * r, w * r, h * r, x, y, w, h);
+    part(0, 0, W, 190); part(W - 70, b.top - 16, 50, b.len + 32);
+  }
+  drawGauges(R);
+}
+function drawPlates(R, w) {
+  const wide = W > H, pw = wide ? 268 : 218, ph = 58;
   R.kites.forEach((k, i) => {
     const x = i ? W - pw - 14 : 14, skin = SKIN[i], tx = i ? x + 14 : x + 62, bw = pw - 76;
     plate(x, 12, pw, ph, i, skin.main); sprite(skin.kite, state.clock * 8, i ? x + pw - 31 : x + 31, 41, 23, i ? 0.12 : -0.12);
-    text(skin.name, tx, 31, 24, INK, 'left');
+    text(i ? rival().name : 'You', tx, 31, 24, INK, 'left');
+    if (k.fresh > 0) { label('Fresh manjha', x + pw / 2, 103, 21, INK); }
     for (let n = 0; n < tune.wins_needed; n++) { // a small kite for each round won
       const kx = tx + bw - 10 - n * 24; ctx.fillStyle = n < state.wins[i] ? skin.second : '#dccfb6'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
       ctx.beginPath(); ctx.moveTo(kx, 20); ctx.lineTo(kx + 9, 30); ctx.lineTo(kx, 41); ctx.lineTo(kx - 9, 30); ctx.closePath(); ctx.fill(); ctx.stroke();
     }
-    bar(tx + 2, 49, bw - 4, 11, k.health / 100, skin.main);
   });
-  const w = SIM.wind(R, R.kites[0].x, R.kites[0].y), hx = wide ? W / 2 : 14, al = 12 + w * 2.6; // the wind at your kite
-  label(`Round ${R.round}`, wide ? hx - 12 : hx + 4, wide ? 40 : 96, 26, INK, wide ? 'right' : 'left');
-  label(`Wind ${w.toFixed(0)}`, wide ? hx + 12 : hx + 4, wide ? 40 : 128, 24, INK, 'left');
-  const ax = wide ? hx + 96 : hx + 88, ay = wide ? 40 : 128; ctx.lineCap = 'round';
+  const hx = wide ? W / 2 : 14, al = 12 + w * 2.6; // the wind at your kite
+  label(`Round ${R.round}`, wide ? hx - 12 : hx + 4, wide ? 40 : R.kites[0].fresh > 0 ? 130 : 96, 26, INK, wide ? 'right' : 'left');
+  const wy = R.kites[0].fresh > 0 ? 162 : 128; label(`Wind ${w.toFixed(0)}`, wide ? hx + 12 : hx + 4, wide ? 40 : wy, 24, INK, 'left');
+  const ax = wide ? hx + 96 : hx + 88, ay = wide ? 40 : wy; ctx.lineCap = 'round';
   for (const [c, lw] of [[CREAM, 10], [INK, 4.5]]) { ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + al, ay); ctx.moveTo(ax + al - 8, ay - 8); ctx.lineTo(ax + al, ay); ctx.lineTo(ax + al - 8, ay + 8); ctx.stroke(); }
-  ICONS().forEach(drawIcon);
+  ICONS().forEach(drawIcon); drawRail();
+}
+function drawGauges(R) { // what moves every frame
+  const pw = W > H ? 268 : 218;
+  R.kites.forEach((k, i) => {
+    const x = i ? W - pw - 14 : 14, tx = i ? x + 14 : x + 62, j = R.pench.loser === i && !CALM ? (fx() - 0.5) * 4 : 0;
+    bar(tx + 2 + j, 49, pw - 80, 11, k.health / 100, SKIN[i].main); if (k.fresh > 0) bar(x + 12, 80, pw - 24, 7, k.fresh / tune.loot_time, '#ffc21a');
+  });
   drawLever(R.kites[0]);
   const k = R.kites[0], by = H - 34, chip = (x, w, s, cd, max) => { // thumka and flip, filling as they come back
     const ready = cd <= 0, y = by + (ready ? 0 : 3); ctx.beginPath(); ctx.roundRect(x, by - 16, w, 40, 11); ctx.fillStyle = INK; ctx.fill();
@@ -437,7 +429,7 @@ function drawIcon(i) { // pause, go on, sound
   ctx.beginPath(); ctx.moveTo(x - 15, y - 6); ctx.lineTo(x - 7, y - 6); ctx.lineTo(x + 2, y - 14); ctx.lineTo(x + 2, y + 14); ctx.lineTo(x - 7, y + 6); ctx.lineTo(x - 15, y + 6); ctx.closePath(); ctx.fill();
   ctx.beginPath(); if (muted) { ctx.moveTo(x + 7, y - 7); ctx.lineTo(x + 17, y + 7); ctx.moveTo(x + 17, y - 7); ctx.lineTo(x + 7, y + 7); } else ctx.arc(x + 4, y, 11, -0.9, 0.9); ctx.stroke(); ctx.restore();
 }
-function drawLever(k) {
+function drawRail() {
   const b = leverBox(), Y = v => b.bot - v * b.len, x = b.x;
   ctx.lineJoin = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.fillStyle = '#a9662c'; // a wooden rail for the charkhi to ride
   ctx.beginPath(); ctx.roundRect(x - 15, b.top - 12, 30, b.len + 24, 11); ctx.fill(); ctx.stroke();
@@ -445,8 +437,11 @@ function drawLever(k) {
   for (const [a, z, c] of [[-0.05, 0.25, '#8fd0e6'], [0.25, 0.45, '#fff0c4'], [0.45, 1.05, '#ffb52e']]) { ctx.fillStyle = c; ctx.fillRect(x - 8, Y(z), 16, (z - a) * b.len); }
   ctx.fillStyle = INK; ctx.fillRect(x - 8, Y(0.25) - 1.5, 16, 3); ctx.fillRect(x - 8, Y(0.45) - 1.5, 16, 3); ctx.restore();
   ctx.strokeStyle = INK; ctx.beginPath(); ctx.roundRect(x - 8, b.top - 4, 16, b.len + 8, 6); ctx.stroke();
+}
+function drawLever(k) {
+  const b = leverBox(), Y = v => b.bot - v * b.len, x = b.x;
   drawSpool(x, Y(L), 21, state.slide[0] * 0.25);
-  label(L < 0.25 ? 'Dheel' : L <= 0.45 ? 'Hold' : 'Khench', x - 48, Y(L), 28, INK, 'right'); // the word rides with the charkhi
+  label((L < 0.25 ? 'Dheel' : L <= 0.45 ? 'Hold' : 'Khench') + (k.heat >= 1 ? '!' : ''), x - 48, Y(L), 28 + k.heat * 10, k.heat >= 1 ? '#c2410c' : INK, 'right'); // the word rides with the charkhi
   label(`${k.line.toFixed(0)} of 150 m`, W - 14, H - 24, 24, INK, 'right');
 }
 function drawStrain(k, x, y, r) { // round your kite, where you are already looking; it shows only when it matters
@@ -466,6 +461,7 @@ const LESSONS = [
   { s: () => usedTouch ? 'Tap the left side for a thumka: a quick jerk along the nose' : 'Press Space for a thumka: a quick jerk along the nose', done: () => state.learn.thumka },
   { s: () => 'Fly your string across the rival\'s string', done: () => state.learn.pench > 0 },
   { s: () => 'The faster string cuts! Pull hard (khench) or let it run (dheel)', done: () => state.learn.pench > 4 },
+  { s: () => 'One long stroke heats your string: hot string cuts deeper', done: () => state.learn.hot > 1.5 },
 ];
 function wrapText(s, w) {
   const out = [''];
@@ -477,7 +473,7 @@ function hint() {
   let s = '', hot = false;
   if (k.strain >= 80) { s = 'Your string is about to snap: ease off!'; hot = true; }
   else if (state.lesson < LESSONS.length) s = LESSONS[state.lesson].s();
-  else if (R.pench.crossings.length) s = R.pench.loser === 0 ? 'You are losing the saw: change what you are doing' : R.pench.loser === 1 ? (R.pench.upar ? 'Winning, with a bonus from above' : 'You are winning the saw') : 'Evenly matched';
+  else if (R.pench.crossings.length) s = R.pench.loser === 0 ? (k.heat < 0.6 ? 'Losing the saw: keep one long stroke going' : 'Losing the saw: switch your stroke') : R.pench.loser === 1 ? (R.pench.upar ? 'Winning, with a bonus from above' : 'You are winning the saw') : 'Evenly matched';
   if (!s) return;
   const wide = W > H, left = wide ? 320 : 14, room = wide ? W - left - 170 : W - 150; ctx.font = `bold 24px ${FONT}`;
   const lines = wrapText(s, room - 32), w = Math.max(...lines.map(l => ctx.measureText(l).width)) + 32, h = 14 + lines.length * 28, y = wide ? H - 13 - h : H - 66 - h, x = wide ? left + (room - w) / 2 : left;
@@ -487,10 +483,19 @@ function hint() {
 // ---- Scenes -------------------------------------------------------------------------------------
 // title, play, pause, over (the match is lost), results (the match is won), figures.
 let scene, state;
+const RIVALS = [ // each fights his own way: the odds are bot_khench_1 to 3 in config.js
+  { name: 'Chintu', way: 'lets his line run', meet: 'Aaja, aaja!', hurt: 'Arre baap re!', win: 'Kai po che!' },
+  { name: 'Bunty', way: 'pulls hard and fast', meet: 'Dekh mera khench!', hurt: 'Kya baat hai...', win: 'Lapet le!' },
+  { name: 'Ustad', way: 'mixes every stroke', meet: 'Chalo, beta.', hurt: 'Shabash!', win: 'Seekh lo.' },
+];
+const rival = () => RIVALS[SIM.clamp(state.R.round, 1, 3) - 1];
+const SAVE = 'patang-pench'; // kites caught and wins in a row stay on this device
+function load() { try { return { caught: 0, streak: 0, best: 0, ...JSON.parse(localStorage.getItem(SAVE) || '{}') }; } catch { return { caught: 0, streak: 0, best: 0 }; } }
+function keep() { try { localStorage.setItem(SAVE, JSON.stringify(state.save)); } catch { /* private window: this visit only */ } }
 function startRound(round) {
   seed = Number(params.get('seed')) || CONFIG.seed;
   state.R = SIM.newRound(round, seed + state.match * 101 + state.draws * 13);
-  state.half = 0; state.cutT = 0; state.thumka = state.flip = false; L = 0.35; sparks = []; popups = []; scraps = []; shake = 0;
+  state.half = 0; state.cutT = 0; state.thumka = state.flip = false; L = 0.35; sparks = []; popups = []; scraps = []; shake = 0; kick = { x: 0, y: 0 }; state.fight = state.cheer = 0; state.rate = 1; state.sayT = 0; state.hurt = state.hotWas = false; setMood(moodOf(round)); resetLook();
   cam.s = cam.ps = W > H ? 11 : 7; cam.x = cam.px = 88; cam.y = cam.py = (H / 2 - ground0()) / cam.s;
   streaks = []; for (let i = 0; i < 70; i++) streaks.push({ x: fx() * SIM.SKY_W, y: 4 + fx() * SIM.SKY_H });
 }
@@ -498,7 +503,7 @@ function reset() {
   const match = state ? state.match + 1 : 0, lesson = state ? state.lesson : 0;
   state = {
     t: 0, clock: 0, score: 0, gained: '', match, draws: 0, wins: [0, 0], lesson, last: '', endT: 0,
-    learn: { spun: 0, surged: 0, thumka: false, pench: 0 }, thumka: false, flip: false, half: 0, cutT: 0, slide: [0, 0], R: null,
+    learn: { spun: 0, surged: 0, thumka: false, pench: 0, hot: 0 }, thumka: false, flip: false, half: 0, cutT: 0, slide: [0, 0], R: null, rate: 1, fight: 0, cheer: 0, caught: 0, save: load(),
   };
   startRound(1);
 }
@@ -509,26 +514,43 @@ function follow() { // close on the two kites and the fight; the rooftops fall a
   if (R.outcome) add(R.outcome.x, R.outcome.y); else if (c) add(c.x, c.y);
   if (b.free < 1.5) add(b.x, b.y);
   const top = 130, right = 110, below = 18, above = 7, side = 14; // px kept for panels; metres of air round the kites, most of it below, where the strings are
-  const s = SIM.clamp(Math.min((W - right) / (x1 - x0 + side * 2), (H - top) / (y1 - y0 + below + above)), wide ? 6 : 4.6, wide ? 12.5 : 10);
+  const s = SIM.clamp(Math.min((W - right) / (x1 - x0 + side * 2), (H - top) / (y1 - y0 + below + above)), wide ? 6 : 4.6, (wide ? 12.5 : 10) * (c || R.outcome ? 1.22 : 1)); // lean in on a fight
   let cx = (x0 + x1) / 2 + right / 2 / s, cy = (y0 - below + y1 + above) / 2 + top / 2 / s;
   cx = SIM.clamp(cx, a.x - (W / 2 - right - 90) / s, a.x + (W / 2 - 90) / s); // too far apart for one view: yours stays in it
   cy = SIM.clamp(cy, a.y - (H / 2 - top - 60) / s, a.y + (H / 2 - 120) / s);
   cy = Math.max(cy, (H / 2 - ground0()) / s);
   cam.px = cam.x; cam.py = cam.y; cam.ps = cam.s;
-  cam.s += (s - cam.s) * 0.03; cam.x += (cx - cam.x) * 0.06; cam.y += (cy - cam.y) * 0.06;
+  cam.s += (s - cam.s) * (R.outcome ? 0.07 : 0.03); cam.x += (cx - cam.x) * 0.06; cam.y += (cy - cam.y) * 0.06;
 }
 function effects(R, dt) { // sparks and popups: drawn from the rules, never changing them
   const P = R.pench, c = P.crossings[0];
-  if (c && P.loser >= 0) for (let n = P.edge * 0.14; n > fx(); n--) {
-    const a = fx() * 6.28, v = 8 + fx() * 14;
-    sparks.push({ x: c.x, y: c.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.35, c: fx() < 0.6 ? SKIN[1 - P.loser].main : CREAM });
+  if (c && P.loser >= 0) for (let n = Math.min(5, P.edge * 0.3); n > fx(); n--) { // a spray to both sides, off the sawing string
+    const a = (fx() < 0.5 ? 0.5 : 2.6) + (fx() - 0.5) * 1.5, v = 8 + fx() * 20;
+    sparks.push({ x: c.x, y: c.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.3 + fx() * 0.3, c: fx() < 0.4 ? '#ffd23c' : fx() < 0.6 ? SKIN[1 - P.loser].main : CREAM });
   }
   for (const p of sparks) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy -= 20 * dt; p.life -= dt; }
   sparks = sparks.filter(p => p.life > 0);
   for (const p of popups) p.life -= dt;
   popups = popups.filter(p => p.life > 0);
   for (const p of streaks) { p.x += SIM.wind(R, p.x, p.y) * 1.6 * dt; if (p.x > SIM.SKY_W) { p.x = 0; p.y = 4 + fx() * SIM.SKY_H; } }
+  const q = Math.exp(-dt * 9); kick.x *= q; kick.y *= q;
+  const low = Math.min(R.kites[0].health, R.kites[1].health), fight = P.on ? SIM.clamp(0.35 + P.time * 0.05 + (100 - low) / 130, 0, 1) : 0;
+  state.fight += (fight - state.fight) * Math.min(1, dt * 1.5); state.cheer += ((R.outcome ? (R.outcome.winner === 0 ? 1 : 0.5) : state.fight * 0.35) - state.cheer) * Math.min(1, dt * (R.outcome ? 9 : 1.2));
+  for (const k of R.kites) stepCloth(k, dt, R);
+  stepBirds(R, dt); stepFire(dt, mood === 'night' ? 1.7 : 0); stepShouts(dt); talk(R, dt); stepDuels(dt);
   shake = Math.max(0, shake - dt * 40); R.kites.forEach((k, i) => { state.slide[i] += k.lineSpeed * dt; }); fall(dt);
+}
+const pick = a => a[Math.floor(fx() * a.length)];
+function talk(R, dt) { // the roofs shout advice, the rival has opinions
+  const k = R.kites[0], f = R.kites[1], P = R.pench; if (R.outcome) return; state.sayT -= dt;
+  if (!state.hurt && f.health < 45) { state.hurt = true; shout(rival().hurt, 0, 0, f); }
+  if (!P.on || state.sayT > 0) return; state.sayT = 2.6 + fx() * 1.6;
+  shout(k.strain > 62 ? 'Dheel de!' : f.health < 35 ? 'Kaat de!' : pick(P.loser === 0 ? ['Sambhal ke!', 'Himmat!'] : ['Shabash!', 'Aur tez!', 'Waah!']), W * (0.15 + fx() * 0.55), H - 150);
+}
+function stepDuels(dt) { // a far-off kite loses its fight now and then
+  duelT -= dt; for (const d of duels) if (d.cut && (d.cut += dt) > 4.5) { d.cut = 0; d.x = fx() * 1.1; }
+  if (duelT > 0 || !duels.length) return; duelT = 6 + fx() * 7; const d = pick(duels.filter(d => d.d && !d.cut)); if (!d) return; d.cut = 0.01; state.cheer = Math.max(state.cheer, 0.35);
+  const p = duelAt(d); if (p.x > 60 && p.x < W - 200 && scene === 'play') shout('Kai po che!', p.x, p.y);
 }
 function fall(dt) { // scraps drift with the wind and flutter down
   for (const p of scraps) { p.vx += (5 - p.vx) * dt * 1.5; p.vy += (-7 - p.vy) * dt * 1.8; p.x += p.vx * dt; p.y += p.vy * dt; p.r += p.w * dt; p.life -= dt; }
@@ -538,13 +560,21 @@ const buzz = ms => { if (navigator.vibrate && usedTouch) navigator.vibrate(ms); 
 function playEvents(R) {
   for (const e of R.events) {
     events.push(e.type); const mine = e.id === 0;
-    if (e.type === 'thumka' && mine) { tone(520, 0.09, 'triangle', 0.35); state.learn.thumka = true; }
-    if (e.type === 'flip' && mine) tone(700, 0.08, 'sine', 0.3);
-    if (e.type === 'warn' && mine) { tone(880, 0.12, 'square', 0.25); buzz(30); }
-    if (e.type === 'pench') tone(330, 0.1, 'sawtooth', 0.2);
+    const K = R.kites[e.id];
+    if (e.type === 'thumka') { cloth[e.id].twang = 1; cloth[e.id].vr += 9; if (mine) { SOUND.thumka(); state.learn.thumka = true; kick.x -= Math.cos(K.hd * SIM.RAD) * 7; kick.y += Math.sin(K.hd * SIM.RAD) * 7; } }
+    if (e.type === 'flip') { cloth[e.id].vr -= 14; if (mine) SOUND.flip(); }
+    if (e.type === 'loot') SOUND.loot();
+    if (e.type === 'caught') {
+      SOUND.caught(mine); tear(e.x, e.y, 22, ['#ffd23c', CREAM, SKIN[e.id].main]); popups.push({ s: mine ? 'Lootna! Fresh manjha' : `${rival().name} caught it`, x: e.x, y: e.y, life: 1.6 });
+      if (mine) { state.caught++; state.save.caught++; keep(); buzz(25); state.cheer = Math.max(state.cheer, 0.6); }
+    }
+    if (e.type === 'warn' && mine) { SOUND.warn(); buzz(30); }
+    if (e.type === 'pench') { SOUND.touch(); buzz(20); cloth[0].twang = cloth[1].twang = 0.8; shake = Math.max(shake, 7); if (R.kites[1].health > 99) shout(rival().meet, 0, 0, R.kites[1]); }
     if (e.type === 'escape') popups.push({ s: 'Chhutkara!', x: R.kites[e.id].x, y: R.kites[e.id].y, life: 1.6 });
     if (e.type !== 'cut') continue;
-    snapSound(e.winner === 0); shake = 22; buzz([40, 40, 90]);
+    shouts = []; SOUND.snap(); if (e.winner === 0) SOUND.won(); else { SOUND.lost(); if (e.winner === 1) shout(rival().win, 0, 0, R.kites[1]); } shake = 20; buzz([40, 40, 90]);
+    const A = R.kites[e.winner < 0 ? 0 : e.winner], dx = R.outcome.x - A.x, dy = R.outcome.y - A.y, dd = Math.hypot(dx, dy) || 1; kick = { x: dx / dd * 34, y: -dy / dd * 34 }; // one kick, the way the string gave
+    if (e.winner === 0) for (let i = 0; i < 4; i++) launchFire(W * (0.14 + i * 0.22), H * (0.16 + fx() * 0.2), 0.9);
     for (let i = 0; i < 46; i++) {
       const a = fx() * 6.28, v = 10 + fx() * 34;
       sparks.push({ x: R.outcome.x, y: R.outcome.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.5 + fx() * 0.4, c: [YOU.main, RIVAL.second, CREAM][i % 3] });
@@ -556,17 +586,18 @@ function playEvents(R) {
 }
 const start = () => pressed('Enter') || pressed('Space') || pressed('Tap');
 function again(dt) { // a short wait, so a last thumka never skips the end screen
-  state.clock += dt; state.endT += dt; fall(dt);
+  state.clock += dt; state.endT += dt; fall(dt); idleCloth(dt); state.cheer = scene === 'results' ? 1 : 0.1; stepFire(dt, scene === 'results' ? 0.45 : 0); stepDuels(dt);
   if (scene === 'results' && scraps.length < 60 && fx() < 0.3) tear(view.x + (fx() - 0.5) * W / view.s, view.y + H / 2 / view.s, 2, [YOU.main, YOU.second, RIVAL.second, CREAM]);
   if (state.endT > 0.6 && (start() || pressed('KeyR'))) { reset(); scene = 'play'; }
 }
 function endScreen(title, sub, won) {
-  drawWorld(); ctx.fillStyle = 'rgba(255,243,214,.42)'; ctx.fillRect(0, 0, W, H); drawScraps();
+  drawWorld(); ctx.fillStyle = mood === 'night' ? 'rgba(20,20,60,.12)' : 'rgba(255,243,214,.3)'; ctx.fillRect(0, 0, W, H); drawScraps();
   const t = state.clock, wide = W > H, dx = wide ? 290 : 220, y = H * 0.56, up = won ? YOU : RIVAL, lost = won ? RIVAL : YOU;
   display(title, W / 2, H * 0.2, wide ? 124 : 84, won ? YOU.second : RIVAL.string, won ? YOU.main : RIVAL.second); label(sub, W / 2, H * 0.2 + (wide ? 98 : 78), 32, INK);
   drawKite(W / 2 + (won ? -dx : dx), y + Math.sin(t * 2) * 10, 90 + Math.sin(t) * 10, up, wide ? 112 : 88); // the winner flies, the other one tumbles
   drawKite(W / 2 + (won ? dx : -dx), y + 40, -60 + Math.sin(t * 1.3) * 25, lost, wide ? 66 : 54);
-  label(`${state.wins[0]} to ${state.wins[1]}`, W / 2, y, 80, INK);
+  label(`${state.wins[0]} to ${state.wins[1]}`, W / 2, y - 14, 80, INK);
+  const v = state.save; label(won ? (v.streak > 1 ? `${v.streak} wins in a row` : 'First win of a new streak') : `Best streak: ${v.best}`, W / 2, y + 48, 28, INK); label(`Loose kites caught: ${v.caught}`, W / 2, y + 84, 28, INK);
   label(usedTouch ? 'Tap to play again' : 'Enter to play again', W / 2, H * 0.84, 36, INK);
 }
 // Keys and what they do, for the title. A key with no cap is a thing you do.
@@ -580,7 +611,7 @@ function keyRow(x, y, keys, what) {
 }
 const scenes = {
   figures: {
-    update(dt) { state.clock += dt; },
+    update(dt) { state.clock += dt; idleCloth(dt); },
     draw() {
       view = { x: 88, y: 60, s: 6 }; drawSky(); const y = H * 0.4, at = [0.13, 0.35, 0.55, 0.72, 0.89], r = W > H ? 104 : 62;
       drawKite(W * at[0], y, 90, YOU, r); drawKite(W * at[1], y, 90, RIVAL, r);
@@ -589,7 +620,7 @@ const scenes = {
     },
   },
   title: {
-    update(dt) { state.clock += dt; if (start()) { reset(); scene = 'play'; } },
+    update(dt) { state.clock += dt; idleCloth(dt); stepDuels(dt); if (start()) { reset(); scene = 'play'; } },
     draw() {
       const t = state.clock, wide = W > H, s = wide ? 13 : 9, r = wide ? 118 : 84, ky = H * (wide ? 0.43 : 0.32), R = state.R;
       view = { x: 88, y: H / 2 / s - (wide ? 9 : 15), s }; drawSky(); drawRoofs(R);
@@ -612,24 +643,28 @@ const scenes = {
       if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; letGo(); return; }
       const R = state.R, k = R.kites[0]; state.t += dt; state.clock += dt;
       leverUpdate(dt); if (pressed('Space')) state.thumka = true; if (pressed('KeyQ')) state.flip = true;
-      if (++state.half >= 2) { // the rules run 30 times a second; the picture blends between
-        state.half = 0;
+      state.rate = !R.outcome || CALM ? 1 : state.cutT < 0.13 ? 0 : state.cutT < 1.2 ? 0.3 : 1; // the cut: a held breath, then slow motion
+      if ((state.half += state.rate) >= 2) { // the rules run 30 times a second; the picture blends between
+        state.half -= 2; const pulled = k.pull > 0;
         SIM.tick(R, { lever: Math.floor(L * 100 + 0.5), thumka: state.thumka, flip: state.flip });
-        state.thumka = state.flip = false; playEvents(R);
+        state.thumka = state.flip = false; playEvents(R); if (!pulled && k.pull > 0) cloth[0].twang = Math.max(cloth[0].twang, 0.6);
+        if (k.heat >= 1 && R.pench.on) { state.learn.hot += SIM.DT; if (!state.hotWas) SOUND.hot(); } state.hotWas = k.heat >= 1 && R.pench.on;
         if (k.attached) { state.learn.spun += Math.abs(k.hd - k.phd); if (k.pull > 0.4) state.learn.surged += SIM.DT; }
         if (R.pench.on) state.learn.pench += SIM.DT;
         while (state.lesson < LESSONS.length && LESSONS[state.lesson].done()) state.lesson++;
       }
-      effects(R, dt); follow();
+      effects(R, dt * Math.max(0.12, state.rate)); follow();
       if (!R.outcome) return;
       state.cutT += dt; if (state.cutT < 3.6) return;
       letGo();
-      if (state.wins[0] >= tune.wins_needed) { scene = 'results'; state.gained = 'You won the sky'; }
-      else if (state.wins[1] >= tune.wins_needed) { scene = 'over'; state.gained = 'The rival won the sky'; }
+      if (state.wins[0] >= tune.wins_needed) { scene = 'results'; state.gained = 'You won the sky'; state.save.streak++; state.save.best = Math.max(state.save.best, state.save.streak); keep(); setMood('night'); resetLook(); }
+      else if (state.wins[1] >= tune.wins_needed) { scene = 'over'; state.gained = 'The rival won the sky'; state.save.streak = 0; keep(); setMood('dusk'); resetLook(); }
       else startRound(state.wins[0] + state.wins[1] + 1);
     },
     draw() {
-      drawWorld(); drawHUD(); hint(); const O = state.R.outcome; if (!O) return;
+      drawWorld(); drawHUD(); hint(); const O = state.R.outcome, T = state.R.tick * SIM.DT;
+      if (!O && T < 3) { const a = Math.min(1, T * 3, (3 - T) * 2), v = rival(); ctx.save(); ctx.globalAlpha = a; ctx.translate(W / 2 + (1 - Math.min(1, T * 3)) * -120, H * 0.25); display(`vs ${v.name}`, 0, 0, W > H ? 92 : 80, RIVAL.string, YOU.main); label(`${v.name} ${v.way}`, 0, 72, 30, INK); ctx.restore(); }
+      if (!O) return;
       const pop = 0.6 + 0.4 * Math.min(1, state.cutT * 5), won = O.winner === 0;
       ctx.save(); ctx.translate(W / 2, H * 0.24); ctx.rotate(-0.05); ctx.scale(pop, pop);
       if (won) display('Bo-kaata!', 0, 0, W > H ? 132 : 110, RIVAL.second, YOU.main); else label(O.winner === 1 ? 'Your string is gone' : 'Both cut!', 0, 0, 66, INK); ctx.restore();
@@ -643,7 +678,7 @@ const scenes = {
       display('Paused', W / 2, H * 0.4, 104, YOU.second, YOU.main); label(usedTouch ? 'Tap to go on' : 'P to go on', W / 2, H * 0.4 + 92, 32, INK);
     },
   },
-  over: { update: again, draw() { endScreen('The rival wins', state.last, false); } },
+  over: { update: again, draw() { endScreen(`${rival().name} wins`, state.last, false); } },
   results: { update: again, draw() { endScreen('Bo-kaata!', 'You win the match', true); } },
 };
 
@@ -661,7 +696,11 @@ function tick() {
   drawFrame();
 }
 function drawFrame() { scenes[scene].draw(); }
-function frame() { tick(); requestAnimationFrame(frame); }
+let gap = 1 / 60, seen = 0;
+function frame() { // a slow device loses the extras, never the kites or the strings
+  const d = clock.now() - last; if (d < 0.2 && ++seen > 90) { gap += (d - gap) * 0.02; if (gap > 1 / 42) LOW = true; }
+  tick(); requestAnimationFrame(frame);
+}
 // A headless browser on a time budget runs timers but almost no animation frames: a timer
 // ticks when no frame has come for 100 ms on a visible page; a hidden tab stays paused.
 function timer() { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }

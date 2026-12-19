@@ -8,6 +8,7 @@
 - 3. Lever scheme: "Lock these in"
 - After play: "use the belender and other skills , we want it to be more visually appealing"
 - After play: "we have to fix few things like the kite and the thread is touching the ground too unrealistic and we can also play something around with layout , room is very less , view is looking very small , think about this"
+- After play: "it is looking very dull not much movement and other things , now game are much much realistic and very interaction , attracting , research about these things , use suitable skills and agents and make it better"
 
 **Pitch:** Work a charkhi lever to fly a fighter kite on a live string, and out-slide your rival's string until it snaps: Bo-kaata!
 
@@ -23,6 +24,9 @@
 
 ## Look and references
 - Look: "Sankranti noon": a bright blue sky fading to warm cream over the roofs, white clouds and far-off kites. Two-tone paper kites (marigold and indigo against teal and magenta) with sunlight in the paper and one dark outline. Painted old-city (pol) houses with flat terraces, a cheering crowd and the two flyers with their charkhis. Modelled in Blender, drawn as sprites. Lettering in Baloo 2. Strings and kites have the strongest contrast; red means strain. No emoji, no plain circles.
+- Time of day: noon in round 1, sunset in round 2, night with lanterns, lit windows and fireworks in round 3 *(guessed)*
+- Movement: the kites bend and ripple like paper, strings tremble and glow on a long stroke, and there is wind, birds, other people's kite fights, and a crowd that shouts and cheers. Devices that ask for less motion get less shake
+- Sound: a live dhol beat and plucked tune that build with the fight, crowd, wind, charkhi and sawing strings *(guessed)*
 - References: real Makar Sankranti kite fighting; no other game *(guessed)*
 - View: 2D side view · Camera: close on the two kites and the crossing strings, with the sky filling the screen; the rooftops stay along the bottom edge and fall away as the kites climb. Thin panels along the edges, the hint at the bottom, and strain drawn as a ring round your kite *(guessed)*
 
@@ -30,12 +34,13 @@
 Your kite is already up. Prompts teach one thing at a time: let go and the nose spins; pull when it points where you want to go; tap for thumka. The rival drifts in, the strings cross, sparks fly off the losing string, and health bars show who is winning. *(guessed)*
 
 ## Challenge
-The bot starts hunting your string about 15 s in. It reacts with a human delay and can snap its own string. Lose your string and you lose the round; the bot gets sharper each round. *(guessed)*
+Three rivals, each with a habit: Chintu lets line run, Bunty pulls, Ustad mixes both. The rival starts hunting your string about 8 s in. It reacts with a human delay and can snap its own string. Lose your string and you lose the round; the bot gets sharper each round. *(guessed)*
 
 ## Core loop
 - Spin and pull to place your kite.
 - Cross the rival's string.
-- Choose khench, dheel or height while the strings saw.
+- Choose khench, dheel or height while the strings saw. A fresh stroke starts weak and bites harder the longer it runs, so change stroke at the right time.
+- Catch a loose kite for a few seconds of sharper string.
 - Cut or be cut, then the next round.
 
 ## Goal & fail state
@@ -47,9 +52,11 @@ The bot starts hunting your string about 15 s in. It reacts with a human delay a
 - [x] String with slack, strain, warning and snap
 - [x] Wind with rolling gusts and lulls
 - [x] Pench with khench, dheel and upar-se, named after each cut
-- [x] One bot rival that plays by the same rules
+- [x] Three named bot rivals that play by the same rules
 - [x] Touch, mouse and keyboard
-- [x] Start, pause, results and mute, with simple sound
+- [x] Living sky and music: three times of day, cloth kites, crowd, slow motion on the cut, dhol beat that follows the fight
+- [x] Loose kites to catch: fresh manjha, a sharper string for 8 seconds
+- [x] Start, pause, results with win streak and kites caught, and mute
 
 ## Keep
 -
@@ -59,7 +66,7 @@ The bot starts hunting your string about 15 s in. It reacts with a human delay a
 - Anything except string play cutting a string
 
 ## Out of scope
-- Ragad, lapet, manjha loadouts, pickups: add it as a feature
+- Ragad, lapet, manjha loadouts: add it as a feature
 - Duel and Party online: needs a server; built instead: a bot rival
 
 ## Build order
