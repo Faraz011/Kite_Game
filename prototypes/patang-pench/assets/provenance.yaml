@@ -118,3 +118,20 @@
   tool: "written for this game: makes the 3D models"
   date: 2026-12-19
   ships: false
+- path: assets/real.js
+  origin: cc0
+  source: {vendor: "Poly Haven", product: "surfaces dirty_concrete, concrete_wall_003, white_rough_plaster, brick_wall_006; skies kloofendal_48d_partly_cloudy_puresky, belfast_sunset_puresky", url: https://polyhaven.com}
+  licence: {id: CC0-1.0}
+  tool: "made smaller and packed by assets/source/real.py"
+  date: 2026-12-19
+  ships: true
+- path: assets/source/real.py
+  origin: code
+  tool: "written for this game: packs the photographed surfaces and skies"
+  date: 2026-12-19
+  ships: false
+- path: assets/source/people3d.py
+  origin: code
+  tool: "written for this game: models the people and your own hands"
+  date: 2026-12-19
+  ships: false
