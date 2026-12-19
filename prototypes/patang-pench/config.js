@@ -100,4 +100,5 @@ window.CONFIG = {
   wins_needed: { value: 2, min: 1, max: 5, step: 1 },
   anchor_gap: { value: 35, min: 15, max: 80, step: 5 },          // m between the two terraces
   volume: { value: 0.5, min: 0, max: 1, step: 0.05 },
+  air_volume: { value: 1, min: 0, max: 2, step: 0.1 }, // the breeze and the paper flutter alone; 0 is still air
 };

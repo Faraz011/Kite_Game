@@ -12,6 +12,7 @@
 - After play: "can we try something like other layouts like 3d view some very good and high quality by making each component in render bcs the current is very dull like looking on a screen"
 - 3D view: "On your terrace"
 - After play: "did we generated all this in blender , the idea of being on the terrace is good , but we have to significantlhy improve the dynamics of kit , thread and other things"
+- After play: "the air sound is not sooothing , it is annoying make it good"
 
 **Pitch:** Work a charkhi lever to fly a fighter kite on a live string, and out-slide your rival's string until it snaps: Bo-kaata!
 

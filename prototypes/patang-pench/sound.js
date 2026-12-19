@@ -12,15 +12,30 @@ window.SOUND = (() => {
     for (let i = 0; i < d.length; i++) { n = (Math.imul(n, 1103515245) + 12345) | 0; d[i] = n / 2147483648; }
     return b;
   }
+  // Twelve seconds of soft noise, low notes stronger than high ones, its end faded into its start: raw noise hisses, a short loop ticks.
+  function softBuffer() {
+    const sr = ac.sampleRate, n = sr * 12, x = sr, b = ac.createBuffer(1, n, sr), d = b.getChannelData(0), raw = new Float32Array(n + x); let s = 19, a = 0, c = 0, e = 0;
+    for (let i = 0; i < n + x; i++) { s = (Math.imul(s, 1103515245) + 12345) | 0; const w = s / 2147483648; a = 0.99765 * a + w * 0.099; c = 0.963 * c + w * 0.2965; e = 0.57 * e + w * 1.0527; raw[i] = (a + c + e + w * 0.1848) * 0.16; }
+    for (let i = 0; i < n; i++) { const k = i / x; d[i] = k < 1 ? raw[i] * Math.sqrt(k) + raw[n + i] * Math.sqrt(1 - k) : raw[i]; }
+    return b;
+  }
+  function player(buffer, rate, from) { const p = ac.createBufferSource(); p.buffer = buffer; p.loop = true; p.playbackRate.value = rate; p.start(0, from); return p; }
+  function filter(type, f, q, to) { const fl = ac.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; fl.connect(to); return fl; }
+  function sway(hz, depth, param) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = hz; g.gain.value = depth; o.connect(g); g.connect(param); o.start(); }
   function gain(v, to) { const g = ac.createGain(); g.gain.value = v; g.connect(to); return g; }
   function open(context, output) { // once, on the first key or touch
     ac = context; out = output; noise = noiseBuffer(); bed = {}; music = gain(0, out);
-    const src = ac.createBufferSource(); src.buffer = noise; src.loop = true;
-    for (const [k, f, q] of [['wind', 400, 0.7], ['flap', 900, 1.2], ['reel', 1800, 4], ['zip', 2600, 6], ['crowd', 900, 0.8], ['crowd2', 520, 2.2]]) {
-      const fl = ac.createBiquadFilter(), g = gain(0, out); fl.type = 'bandpass'; fl.frequency.value = f; fl.Q.value = q;
-      src.connect(fl); fl.connect(g); bed[k] = { fl, g };
-    }
-    src.start(); next = ac.currentTime + 0.1;
+    const soft = softBuffer(), src = player(soft, 1, 0);
+    for (const [k, f, q] of [['reel', 480, 1.2], ['zip', 1000, 1.6], ['crowd', 900, 0.8], ['crowd2', 520, 2.2]]) { const g = gain(0, out), fl = filter('bandpass', f, q, g); src.connect(fl); bed[k] = { g, f: [fl] }; }
+    // The breeze: two layers, one to each ear, at different speeds so they never line up, each swelling on its own slow gusts.
+    const air = gain(0, out), tops = []; bed.wind = { g: air, f: tops };
+    [[0.83, 1, -0.55, 0.071, 0.113], [1.07, 6, 0.55, 0.053, 0.137]].forEach(([rate, from, side, slow, quick]) => {
+      let to = air; if (ac.createStereoPanner) { to = ac.createStereoPanner(); to.pan.value = side; to.connect(air); }
+      const swell = gain(0.62, to), low = filter('lowpass', 360, 0.4, swell), low2 = filter('lowpass', 360, 0.4, low), high = filter('highpass', 110, 0.5, low2);
+      player(soft, rate, from).connect(high); tops.push(low, low2); sway(slow, 0.24, swell.gain); sway(quick, 0.12, swell.gain); sway(slow * 1.3, 60, low.frequency);
+    });
+    const flap = gain(0, out), beat1 = gain(0.6, flap), fl = filter('bandpass', 330, 0.8, beat1); player(soft, 0.9, 3).connect(fl); sway(4.3, 0.22, beat1.gain); sway(6.7, 0.14, beat1.gain); bed.flap = { g: flap, f: [fl] }; // paper, felt more than heard
+    next = ac.currentTime + 0.1;
   }
   // One struck note: a pitch that falls, for drums, or stays, for strings.
   function note(t, f0, f1, dur, vol, type, to) {
@@ -46,15 +61,16 @@ window.SOUND = (() => {
       if (heat > 0.3 || i % 4 === 0) { const f = 293.66 * Math.pow(2, TUNE[k] / 12); note(t, f, f, len * 3.2, 0.085, 'sawtooth', music); note(t, f * 2.003, f * 2.003, len * 1.6, 0.04, 'triangle', music); }
     }
   }
-  // s: on, menu, wind, flap, reel, slide, edge, fight (0-1), cheer (0-1), slow
+  // s: on, menu, air (its volume), wind, flap, reel, slide, edge, fight (0-1), cheer (0-1), slow
   function frame(s) {
     if (!ac || !bed) return;
-    const t = ac.currentTime, set = (n, v, f) => { bed[n].g.gain.setTargetAtTime(v, t, 0.06); if (f) bed[n].fl.frequency.setTargetAtTime(f, t, 0.06); };
-    set('wind', s.on ? 0.02 + s.wind * 0.01 : 0.02, 220 + s.wind * 45);
-    set('flap', s.on ? s.flap * 0.22 * (0.5 + 0.5 * Math.sin(t * 70)) : 0);
-    set('reel', s.on ? Math.min(0.16, s.reel * 0.016) : 0, 1200 + s.reel * 160);
-    set('zip', s.on && s.edge >= 0 ? 0.1 + Math.min(0.4, s.edge * 0.04) : 0, 1500 + s.slide * 200);
-    set('crowd', 0.012 + s.fight * 0.05 + s.cheer * 0.5, 800 + s.cheer * 400); set('crowd2', s.fight * 0.04 + s.cheer * 0.45, 480 + s.cheer * 180);
+    const t = ac.currentTime, set = (n, v, f, lag = 0.06) => { bed[n].g.gain.setTargetAtTime(v, t, lag); if (f) for (const q of bed[n].f) q.frequency.setTargetAtTime(f, t, lag); };
+    const air = (s.air === undefined ? 1 : s.air) * (s.quiet ? 0.4 : 1);
+    set('wind', air * (0.10 + Math.min(12, s.wind) * 0.012), 300 + Math.min(12, s.wind) * 22, 1.2); // slow: a breeze leans in, it never jumps
+    set('flap', s.on ? air * s.flap * 0.05 : 0, 0, 0.35);
+    set('reel', s.on ? Math.min(0.14, s.reel * 0.014) : 0, 380 + Math.min(12, s.reel) * 22, 0.12);
+    set('zip', s.on && s.edge >= 0 ? 0.1 + Math.min(0.35, s.edge * 0.035) : 0, 800 + Math.min(12, s.slide) * 70);
+    set('crowd', s.fight * 0.05 + s.cheer * 0.6, 760 + s.cheer * 300); set('crowd2', s.fight * 0.04 + s.cheer * 0.5, 480 + s.cheer * 180);
     heat += ((s.menu ? 0.2 : s.fight) - heat) * 0.02; music.gain.setTargetAtTime(s.quiet ? 0 : s.menu ? 0.42 : 0.3 + heat * 0.3, t, 0.15);
     if (next < t - 0.3) next = t + 0.05; // after a hidden tab: go on from now, never catch up in a burst
     while (next < t + 0.12) { const len = 60 / (96 + heat * 34) / 4; bar(next, len, beat % 16); next += len; beat++; }
