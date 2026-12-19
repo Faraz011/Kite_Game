@@ -46,11 +46,11 @@ def segdist(V, a, b):
     return np.linalg.norm(V - a - t[:, None] * d, axis=1), t
 
 
-def bend(V, bones, rest, pose, power):
-    """bones: name -> (joint, joint, reach). Every point follows its nearest bones."""
+def bend(V, bones, rest, pose, power, near=0.12):
+    """bones: name -> (joint, joint, reach). Every point follows its nearest bones; closer than near (m), all count the same."""
     W, out = [], []
     for n, (i, j, r) in bones.items():
-        dist, _ = segdist(V, rest[i], rest[j]); W.append(1 / np.maximum(dist / r, 0.12) ** power)
+        dist, _ = segdist(V, rest[i], rest[j]); W.append(1 / np.maximum(dist / r, near) ** power)
         a, b, c, d = (Vector(x) for x in (rest[i], rest[j], pose[i], pose[j])); R = (b - a).rotation_difference(d - c).to_matrix() if (b - a).length > 1e-6 else Matrix.Identity(3)
         s = (d - c).length / max((b - a).length, 1e-6); s = 1 if abs(s - 1) < 0.02 else s
         ax = np.array((b - a).normalized()); q = V - np.array(rest[i]); q = q + np.outer(q @ ax, ax) * (s - 1); out.append(q @ np.array(R).T + np.array(pose[i]))
@@ -152,7 +152,7 @@ def hand_joints(curl, spread, thumb):
 
 
 LOOSE = hand_joints((0.28, 0.42, 0.25), 0.10, ((-0.020, 0.018, -0.008), (-0.045, 0.048, -0.020), (-0.062, 0.078, -0.028), (-0.067, 0.104, -0.034)))
-GRIP = hand_joints((1.12, 1.62, 0.95), 0.0, ((-0.020, 0.018, -0.008), (-0.040, 0.050, -0.024), (-0.036, 0.082, -0.036), (-0.012, 0.100, -0.046)))
+GRIP = hand_joints((1.42, 1.72, 1.05), 0.0, ((-0.020, 0.018, -0.008), (-0.043, 0.050, -0.030), (-0.036, 0.083, -0.050), (-0.010, 0.094, -0.066)))
 
 
 def hand(sleeve="#c9772b", skin="#9a6440"):
@@ -166,7 +166,7 @@ def hand(sleeve="#c9772b", skin="#9a6440"):
     V, F = fuse(P, 0.0021, 3, 6400); B = {"fa": ("el", "wr", 2.2), "pa": ("wr", "pc", 2.0)}
     for n in "imrp": B.update({n + str(j): (n + str(j), n + str(j + 1), 1.15) for j in range(3)}); B[n + "k"] = ("pc", n + "0", 1.35)
     B.update({"tt" + str(j): ("t" + str(j), "t" + str(j + 1), 1.15) for j in range(3)}); B["pt"] = ("wr", "t0", 1.4)
-    Q = bend(V, B, LOOSE, GRIP, 11.0); mid = V[F].mean(1); nor = normals(V, F)[F].mean(1); base = hexc(skin); C = np.repeat(base[None], len(F), 0)
+    Q = bend(V, B, LOOSE, GRIP, 7.0, 0.004); mid = V[F].mean(1); nor = normals(V, F)[F].mean(1); base = hexc(skin); C = np.repeat(base[None], len(F), 0)
     for n in "imrp":  # creases at the joints, and the nails
         for j, w, s in ((0, 0.010, 0.12), (1, 0.0055, 0.22), (2, 0.0045, 0.2)):
             d = np.linalg.norm(mid - np.array(LOOSE[n + str(j)]), axis=1); C *= (1 - s * np.exp(-((d - RAD[n][min(j, 2)]) / w) ** 2) * (np.abs((mid - np.array(LOOSE[n + str(j)]))[:, 1]) < w))[:, None]
@@ -175,9 +175,9 @@ def hand(sleeve="#c9772b", skin="#9a6440"):
         near = np.linalg.norm(mid - b, axis=1) < 0.018; C[near & (t > 0.45) & (t < 1.22) & (nor @ up > 0.80)] = hexc("#c99a7c")
     low = nor[:, 2] < -0.25; C[low & (mid[:, 1] < 0.03)] = C[low & (mid[:, 1] < 0.03)] * np.array((1.28, 1.16, 1.08))  # the palm is lighter
     # the cuff of the kurta: its own loose tube, with folds
-    n, m = 40, 12; cv, cf = [], []
+    n, m = 40, 30; cv, cf = [], []
     for i in range(m + 1):
-        f = i / m; y = 0.125 + f * 0.185; cx, cz = 0.004 + 0.011 * f, -0.010 - 0.026 * f; r = 0.047 + 0.018 * f + 0.0028 * math.sin(f * 19) + (0.0025 if i < 2 else 0)
+        f = i / 12; y = 0.125 + f * 0.185; cx, cz = 0.004 + 0.011 * f, -0.010 - 0.026 * f; r = 0.047 + 0.010 * min(f, 1.6) + 0.0028 * math.sin(f * 19) + (0.0025 if i < 2 else 0)
         for j in range(n):
             t = j / n * 2 * math.pi; q = r * (1 + 0.055 * math.sin(3 * t + f * 7) + 0.03 * math.sin(5 * t - f * 16)); cv.append((cx + math.cos(t) * q, y, cz + math.sin(t) * q * 0.9 - 0.004))
     for i in range(m):
