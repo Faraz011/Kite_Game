@@ -49,6 +49,7 @@ window.SIM = (() => {
     }
     return 1;
   }
+  const over = x => 2 * HOME + T.anchor_gap - x; // the same place seen from the other terrace
   function wind(R, x, y) {
     const t = R.tick * DT, u = t / DRIFT_PERIOD, i = Math.floor(u);
     const a = hash(R.wind.seed, i), b = hash(R.wind.seed, i + 1);
@@ -56,6 +57,11 @@ window.SIM = (() => {
     const h = 1 + (HEIGHT_GAIN - 1) * clamp(y / SKY_H, 0, 1);
     return Math.min(WIND_CAP, T.base_wind * drift * h * eventFactor(R.wind, x, t));
   }
+
+  // Online (R.fair, net.js) each player has the wind at their own back, so neither side is better: kite 1 flies in the
+  // mirror image of kite 0's air. Against the bot there is one wind, as outside.
+  const way = (R, k) => R.fair && k.id ? -1 : 1;
+  const air = (R, k, x, y) => wind(R, way(R, k) < 0 ? over(x) : x, y);
 
   // Slow, smooth, seeded unrest in the air, -1 to 1: what rocks a loose kite.
   const unrest = (R, i, u) => { const n = Math.floor(u), a = hash(R.wind.seed + i * 977, n), b = hash(R.wind.seed + i * 977, n + 1); return a + (b - a) * smooth(u - n); };
@@ -72,10 +78,10 @@ window.SIM = (() => {
       health: 100, slide: 0, attached: true, free: 0, lost: false, loose: 0, twirl: 0, spin: 0, stroke: 0, heat: 0, dir: 0, fresh: 0, reelT: 0, payT: 0, pts,
     };
   }
-  function newRound(round, seed) {
+  function newRound(round, seed, fair = false) {
     const base = Math.imul(seed, 7919) + round * 104729;
     const R = {
-      round, tick: 0,
+      round, fair, tick: 0,
       wind: { seed: base | 0, rng: { s: (base ^ 0x51ab) | 0 }, next: 5, events: [] },
       kites: [makeKite(0, HOME), makeKite(1, HOME + T.anchor_gap)],
       pench: { on: false, gap: 99, crossings: [], crossedLast: false, dealt: [0, 0], loser: -1, upar: false, time: 0 },
@@ -118,7 +124,7 @@ window.SIM = (() => {
     const free = k.zone === 'dheel' ? clamp((k.reel / T.dheel_rate - 0.35) / 0.45, 0, 1) : 0;
     k.loose = k.loose < free ? Math.min(free, k.loose + DT / T.loosen_time) : Math.max(free, k.loose - DT / 0.1);
     k.tension = Math.min(clamp(1 - (k.line - out) / T.slack_band, 0, 1), 1 - k.loose);
-    let d = k.zone === 'khench' ? T.strain_rate * k.pull * k.tension * wind(R, k.x, k.y) / T.base_wind
+    let d = k.zone === 'khench' ? T.strain_rate * k.pull * k.tension * air(R, k, k.x, k.y) / T.base_wind
       : k.zone === 'hold' ? -T.hold_recover : -T.dheel_recover;
     const most = R.pench.on ? CAP : Math.max(T.calm_strain, k.strain - DT * 10); // only a string that is being sawn snaps: pulling alone never loses a round
     k.strain = clamp(k.strain + d * DT + (k.thumkaNow ? T.thumka_strain : 0), 0, most);
@@ -143,7 +149,7 @@ window.SIM = (() => {
   // ---- Step 5: flight -----------------------------------------------------------------------
   function flightStep(R, k) {
     k.px = k.x; k.py = k.y; k.phd = k.hd;
-    const w = wind(R, k.x, k.y);
+    const w = air(R, k, k.x, k.y), lee = way(R, k);
     let tx, ty;
     if (k.attached) {
       if (k.thumkaNow) { k.burst = 9; k.vx += T.thumka_snap * Math.cos(k.hd * RAD); k.vy += T.thumka_snap * Math.sin(k.hd * RAD); }
@@ -164,11 +170,11 @@ window.SIM = (() => {
       k.hd += k.w * DT;
       // How fast the hand pulls is how fast the kite goes, the way its nose points.
       const s = T.surge_speed * k.pull * grip + T.hold_glide * k.tension * (1 - k.pull) + T.twirl_loop * k.twirl + 1.7 * Math.max(0, k.reel) * k.tension + (bursting ? T.thumka_burst : 0);
-      tx = s * Math.cos(k.hd * RAD) + T.drift_factor * w * (1 - 0.75 * k.pull); // a hard pull cuts through the wind
+      tx = s * Math.cos(k.hd * RAD) + lee * T.drift_factor * w * (1 - 0.75 * k.pull); // a hard pull cuts through the wind
       ty = s * Math.sin(k.hd * RAD) + T.lift_factor * w * k.tension - T.sink_speed;
       if (k.pull === 0) { // not pulled: a loose kite goes away, out along its own line, a little downwind, until the line is taut
         const d = Math.hypot(k.x - k.ax, k.y) || 1, c = T.wind_carry * Math.min(1.2, w / T.base_wind) * (1 - k.tension) * (k.line >= LINE_MAX ? 0 : 1);
-        tx += c * (0.06 + 0.9 * (k.x - k.ax) / d); ty += c * 0.8 * k.y / d;
+        tx += c * (0.06 * lee + 0.9 * (k.x - k.ax) / d); ty += c * 0.8 * k.y / d;
       }
       const rock = T.buffet * (0.35 + 0.65 * rest) * w / T.base_wind, u = R.tick * DT * 1.4; // rough air rocks a loose kite most
       tx += rock * unrest(R, k.id * 2 + 1, u); ty += rock * 0.7 * unrest(R, k.id * 2 + 2, u + 0.5);
@@ -186,7 +192,7 @@ window.SIM = (() => {
     } else { // a cut kite swings down like a leaf: side to side, quick through the middle, hanging at each end
       k.free += DT; const p = k.free * T.leaf_rate + k.id;
       k.w += (T.leaf_swing * 2.2 * Math.cos(p) + (k.id ? 30 : -30) - k.w) * 0.12; k.hd += k.w * DT;
-      tx = T.free_drift * w + T.leaf_swing * 0.07 * Math.cos(p); ty = -T.free_sink * (1 - 1.6 * Math.cos(2 * p));
+      tx = lee * T.free_drift * w + T.leaf_swing * 0.07 * Math.cos(p); ty = -T.free_sink * (1 - 1.6 * Math.cos(2 * p));
       k.vx += (tx - k.vx) * 0.12; k.vy += (ty - k.vy) * 0.12;
     }
     k.x += k.vx * DT; k.y += k.vy * DT;
@@ -206,11 +212,11 @@ window.SIM = (() => {
     if (k.y < FLOOR) { k.y = FLOOR; k.vy = Math.max(0, k.vy); }
   }
   // ---- Step 6: rope ------------------------------------------------------------------------
-  function ropeMove(R, pts, from, to) {
+  function ropeMove(R, pts, from, to, lee = 1) {
     for (let i = from; i <= to; i++) {
       const p = pts[i], vx = (p.x - p.px) * 0.98, vy = (p.y - p.py) * 0.98;
       p.px = p.x; p.py = p.y;
-      p.x += vx + T.thread_wind * (wind(R, p.x, p.y) - vx / DT) * DT * DT; p.y += vy - T.thread_weight * DT * DT; // the wind leans on every metre of thread
+      p.x += vx + T.thread_wind * (lee * wind(R, p.x, p.y) - vx / DT) * DT * DT; p.y += vy - T.thread_weight * DT * DT; // the wind leans on every metre of thread
     }
   }
   function ropePass(pts, seg, pinA, pinB) {
@@ -226,11 +232,15 @@ window.SIM = (() => {
   // darts sideways drags the curve behind it. So one number, the bow, carries the whole shape: it swings with weight
   // and can never kink or wriggle.
   function ropeStep(R, k) {
-    const P = k.pts, dx = k.x - k.ax, d = Math.hypot(dx, k.y) || 1, ux = dx / d, uy = k.y / d; // the normal (uy, -ux) points down and downwind
+    const dx = k.x - k.ax, d = Math.hypot(dx, k.y) || 1, ux = dx / d, uy = k.y / d, lee = way(R, k); // the normal (uy, -ux) points down and downwind
     const belly = Math.min(Math.sqrt(0.375 * d * Math.max(0, k.line - d)), T.bow_most * d) + T.bow_least * d;
-    const want = belly * clamp(ux + uy * 0.8 * wind(R, (k.x + k.ax) / 2, k.y / 2) / T.base_wind, -1, 1) - (k.vx * uy - k.vy * ux) * T.bow_drag;
+    const want = lee * belly * clamp(ux * lee + uy * 0.8 * air(R, k, (k.x + k.ax) / 2, k.y / 2) / T.base_wind, -1, 1) - (k.vx * uy - k.vy * ux) * T.bow_drag;
     k.bowV += ((want - k.bow) * T.bow_snap - k.bowV * T.bow_damp) * DT; k.bow += k.bowV * DT;
-    const low = ux > 0.05 ? 0.2 * k.y / ux : 1e9; k.bow = clamp(k.bow, -0.2 * d, Math.min(0.2 * d, low)); // never down among the roofs
+    const low = ux * lee > 0.05 ? 0.2 * k.y / (ux * lee) : 1e9; k.bow = lee * clamp(k.bow * lee, -0.2 * d, Math.min(0.2 * d, low)); // never down among the roofs
+    lay(k);
+  }
+  function lay(k) { // puts the string where the bow says
+    const P = k.pts, dx = k.x - k.ax, d = Math.hypot(dx, k.y) || 1, ux = dx / d, uy = k.y / d;
     for (let i = 0; i < N; i++) {
       const p = P[i], u = i / SEGS, b = k.bow * 4 * u * (1 - u) * (0.8 + 0.4 * u); // a little fuller towards the kite, where the wind is stronger
       p.px = p.x; p.py = p.y; p.x = k.ax + dx * u + uy * b; p.y = k.y * u - ux * b;
@@ -260,22 +270,23 @@ window.SIM = (() => {
     const O = R.loot, t = R.tick * DT;
     if (!O.kite) {
       if (t < O.next) return;
-      O.kite = { n: O.n++, x: HOME - 45, y: 42 + 40 * draw(O.rng), px: 0, py: 0, t: 0, ph: draw(O.rng) * 6 };
+      O.kite = { n: O.n++, x: HOME - 45, y: 42 + 40 * draw(O.rng), px: 0, py: 0, t: 0, ph: draw(O.rng) * 6, dir: 1 };
+      if (R.fair && draw(O.rng) < 0.5) { O.kite.dir = -1; O.kite.x = over(O.kite.x); }
       O.kite.px = O.kite.x; O.kite.py = O.kite.y; R.events.push({ type: 'loot' });
       return;
     }
     const L = O.kite; L.px = L.x; L.py = L.y; L.t += DT;
-    L.x += (0.8 * wind(R, L.x, L.y) + Math.sin(L.t * 1.3 + L.ph)) * DT; L.y += (Math.sin(L.t * 1.7 + L.ph) * 3 - 0.5) * DT;
+    L.x += L.dir * (0.8 * wind(R, L.x, L.y) + Math.sin(L.t * 1.3 + L.ph)) * DT; L.y += (Math.sin(L.t * 1.7 + L.ph) * 3 - 0.5) * DT;
     const gone = () => { O.kite = null; O.next = t + T.loot_gap * (0.7 + 0.6 * draw(O.rng)); };
     for (const k of R.kites) {
       if (!k.attached) continue;
       let near = Math.hypot(k.x - L.x, k.y - L.y);
-      for (let i = Math.round(0.36 * SEGS); i < N; i++) near = Math.min(near, Math.hypot(k.pts[i].x - L.x + 2, k.pts[i].y - L.y + 4));
+      for (let i = Math.round(0.36 * SEGS); i < N; i++) near = Math.min(near, Math.hypot(k.pts[i].x - L.x + 2 * L.dir, k.pts[i].y - L.y + 4));
       if (near > T.loot_reach) continue;
       k.fresh = T.loot_time; k.strain = Math.max(0, k.strain - 40);
       R.events.push({ type: 'caught', id: k.id, x: L.x, y: L.y, n: L.n }); gone(); return;
     }
-    if (L.x > HOME + T.anchor_gap + 55 || L.y < 12) gone();
+    if ((L.dir < 0 ? over(L.x) : L.x) > HOME + T.anchor_gap + 55 || L.y < 12) gone();
   }
   function penchStep(R) {
     const P = R.pench, [a, b] = R.kites;
@@ -363,7 +374,8 @@ window.SIM = (() => {
       }
       if (B.tac === 'khench' && me.strain > B.limit) { B.tac = 'dheel'; B.tacT = t; rollLimit(); }
       if (B.tac === 'dheel' && (me.line > LINE_MAX - 15 || (t - B.tacT > 0.8 && me.strain < 12 + 14 * n && habit > 0.5))) { B.tac = 'khench'; B.tacT = t; rollLimit(); }
-      want.reel = B.tac === 'khench' ? pullAt(hard) : B.tac === 'dheel' ? T.dheel_rate * (0.95 - 0.2 * n) : 0; // a better flyer keeps some pull on the line he lets out want.steer = B.tac === 'khench' ? B.lean : 0;
+      want.reel = B.tac === 'khench' ? pullAt(hard) : B.tac === 'dheel' ? T.dheel_rate * (0.95 - 0.2 * n) : 0; // a better flyer keeps some pull on the line he lets out
+      want.steer = B.tac === 'khench' ? B.lean : 0;
     } else {                                           // in the open: patrol, feint, strike, dodge
       if (P.gap > 0.5) B.tac = '';
       const prize = R.loot.kite, L = Math.hypot(me.x - me.ax, me.y) || 1, F = Math.hypot(foe.x - foe.ax, foe.y) || 1;
@@ -406,18 +418,19 @@ window.SIM = (() => {
   }
 
   // ---- One tick ------------------------------------------------------------------------------
-  function tick(R, playerInput) {
+  // Without a second hand the bot flies kite 1. A guess (R.guess, net.js) never decides a cut.
+  function tick(R, playerInput, rivalInput) {
     R.tick++; R.events = [];
     schedule(R.wind, R.tick * DT);
     const rest = { reel: 0, steer: 0, thumka: false };
-    const inputs = R.outcome ? [rest, rest] : [playerInput, botInput(R)];
+    const inputs = R.outcome ? [rest, rest] : [playerInput, rivalInput || botInput(R)];
     for (const k of R.kites) if (k.attached) { handStep(R, k, inputs[k.id]); stringStep(R, k); }
     for (const k of R.kites) flightStep(R, k);
     for (const k of R.kites) if (k.attached) ropeStep(R, k);
-    if (!R.outcome) { penchStep(R); lootStep(R); settle(R); }
+    if (!R.outcome) { penchStep(R); lootStep(R); if (!R.guess) settle(R); }
     for (const d of R.debris) {
       const n = d.pts.length - 1, k = R.kites[d.id];
-      ropeMove(R, d.pts, 0, n);
+      ropeMove(R, d.pts, 0, n, way(R, k));
       if (d.pin === 'anchor') { d.pts[0].x = k.ax; d.pts[0].y = 0; } else { d.pts[n].x = k.x; d.pts[n].y = k.y; }
       for (let i = 0; i < 6; i++) {
         ropePass(d.pts, d.seg, d.pin === 'anchor', d.pin === 'kite');
@@ -426,5 +439,5 @@ window.SIM = (() => {
       for (const p of d.pts) if (p.y < -2) p.y = -2;
     }
   }
-  return { tick, newRound, wind, eventFactor, unrest, DT, HOME, SKY_W, SKY_H, LINE_MAX, CAP, N, clamp, RAD, diff, draw };
+  return { tick, newRound, lay, over, wind, eventFactor, unrest, DT, HOME, SKY_W, SKY_H, LINE_MAX, CAP, N, clamp, RAD, diff, draw };
 })();
