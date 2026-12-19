@@ -269,14 +269,17 @@ window.V3 = (() => {
     const halo = shineOf(i ? '#4fe0d8' : '#ffc050', 6); g.add(halo); scene3.add(g);
     return { g, sail, u, halo, tails, pos: V(), knot: V(), gone: false };
   });
-  const a = V(), b = V(), n1 = V(), f1 = V(), r1 = V(), cam1 = V(), M4 = new T.Matrix4(), Q1 = new T.Quaternion();
-  function pose(o, x, y, hd, size, roll, pitch = 0, hand = null) { // nose along the heading, belly to you and to the hand
-    bowl(x, y, o.position); const c = Math.cos(hd * SIM.RAD), s = Math.sin(hd * SIM.RAD); bowl(x + c * 0.6, y + s * 0.6, a); bowl(x - c * 0.6, y - s * 0.6, b); n1.subVectors(a, b).normalize();
-    cam1.subVectors(eye.position, o.position).normalize(); n1.addScaledVector(cam1, -0.8 * n1.dot(cam1)).normalize();
-    f1.copy(cam1).multiplyScalar(hand ? 0.5 : 0.75); if (hand) f1.addScaledVector(a.subVectors(hand, o.position).normalize(), 0.38); f1.y -= 0.22; f1.addScaledVector(n1, -f1.dot(n1)).normalize(); r1.crossVectors(n1, f1); M4.makeBasis(r1, n1, f1); o.quaternion.setFromRotationMatrix(M4); if (roll) o.rotateY(roll); if (pitch) o.rotateX(pitch);
-    f1.copy(cam1).addScaledVector(n1, -cam1.dot(n1)).normalize(); r1.crossVectors(n1, f1); Q1.setFromRotationMatrix(M4.makeBasis(r1, n1, f1)); // however it tilts, enough of its face stays towards you to read the nose
-    for (let i = 0; i < 4 && a.set(0, 0, 1).applyQuaternion(o.quaternion).dot(cam1) < 0.66; i++) o.quaternion.slerp(Q1, 0.35);
-    o.scale.setScalar(size); o.updateMatrixWorld();
+  const a = V(), b = V(), n1 = V(), f1 = V(), r1 = V(), cam1 = V(), M4 = new T.Matrix4();
+  // The sail faces one way, between you and its flyer's hand, and the nose turns round that line like a wheel on an axle,
+  // so a steady spin looks steady. Roll, pitch and lean then tip it a little.
+  function pose(o, x, y, hd, size, roll, pitch = 0, hand = null, lx = 0, ly = 0) {
+    bowl(x, y, o.position); cam1.subVectors(eye.position, o.position).normalize();
+    f1.copy(cam1).multiplyScalar(0.8); if (hand) f1.addScaledVector(a.subVectors(hand, o.position).normalize(), 0.25); f1.y -= 0.12; f1.normalize();
+    bowl(x + 0.6, y, a); bowl(x - 0.6, y, b); r1.subVectors(a, b); bowl(x, y + 0.6, a); bowl(x, y - 0.6, b); n1.subVectors(a, b); // right and up in this part of the sky
+    r1.addScaledVector(f1, -r1.dot(f1)).normalize(); n1.addScaledVector(f1, -n1.dot(f1)).normalize(); r1.add(a.crossVectors(n1, f1)).normalize();
+    f1.addScaledVector(r1, lx); n1.crossVectors(f1, r1).normalize(); f1.addScaledVector(n1, ly).normalize(); r1.addScaledVector(f1, -r1.dot(f1)).normalize(); n1.crossVectors(f1, r1);
+    const c = Math.cos(hd * SIM.RAD), s = Math.sin(hd * SIM.RAD); a.copy(r1).multiplyScalar(c).addScaledVector(n1, s); b.crossVectors(a, f1);
+    o.quaternion.setFromRotationMatrix(M4.makeBasis(b, a, f1)); if (roll) o.rotateY(roll); if (pitch) o.rotateX(pitch); o.scale.setScalar(size); o.updateMatrixWorld();
   }
   const sized = p => SIM.clamp(p.distanceTo(eye.position) * 0.123 * Math.tan(eye.fov * SIM.RAD / 2), 1.5, 5.2) * (W > H ? 1 : 0.72); // never too small to read
 
@@ -522,11 +525,11 @@ window.V3 = (() => {
     const slow = dt * (play ? Math.max(0.1, state.rate) : 1), live = scene === 'pause' ? 0 : slow;
     for (const i of [0, 1]) {
       const k = R.kites[i], K = kites[i], C = cloth[i], out = play ? (k.attached ? k.lineSpeed : 0) : Math.sin(t * 0.8 + i * 2) * 4;
-      pose(K.g, fake[i].x, fake[i].y, fake[i].hd, sized(K.pos) * (won || over ? 1.5 : 1), SIM.clamp(C.roll * 0.8, -0.62, 0.62), SIM.clamp(C.pitch * 0.8, -0.34, 0.42), flyers[i].hi); K.knot.set(0, 0.14, 0.5).applyMatrix4(K.g.matrixWorld);
+      pose(K.g, fake[i].x, fake[i].y, fake[i].hd, sized(K.pos) * (won || over ? 1.5 : 1), SIM.clamp(C.roll * 0.8, -0.62, 0.62), SIM.clamp(C.pitch * 0.8, -0.34, 0.42), flyers[i].hi, C.lx, C.ly); K.knot.set(0, 0.14, 0.5).applyMatrix4(K.g.matrixWorld);
       stepFlyer(i, live, out, play && k.attached ? k.pull * k.tension : 0.3, K.pos, play ? state.slide[i] * 1.6 : t * 2 * (i ? -1 : 1));
       const held = !play || k.attached, B = bridles[i]; B.m.visible = !K.gone && held && !(won && i) && !(over && !i); if (B.m.visible) B.set([a.set(0, 0.62, 0.02).applyMatrix4(K.g.matrixWorld), K.knot, b.set(0, -0.5, 0.02).applyMatrix4(K.g.matrixWorld)]);
       const wind = play ? SIM.wind(R, fake[i].x, fake[i].y) : 6; for (const q of K.tails) { q.m.visible = !K.gone; if (!K.gone) q.step(K.g, live, wind, t); }
-      if (live > 0) waves[i].step(live, play ? k.tension : 0.75, flyers[i].v * 0.055 * (CALM ? 0.3 : 1), (CALM ? 3 : 12) * (1.5 - (play ? k.tension : 0.6)) * air.value, play && !CALM ? SIM.clamp((k.strain - 45) / 55, 0, 1) : 0, c ? along(k.pts, c) : -1, CALM ? 0 : 1 + Math.min(4, k.slide * 0.3), c ? (i ? -0.5 : 0.5) : 0);
+      if (live > 0) waves[i].step(live, play ? k.tension : 0.75, flyers[i].v * 0.055 * (CALM ? 0.3 : 1), (CALM ? 3 : 8) * (1.5 - (play ? k.tension : 0.6)) * air.value, play && !CALM ? SIM.clamp((k.strain - 45) / 55, 0, 1) : 0, c ? along(k.pts, c) : -1, CALM ? 0 : 1 + Math.min(4, k.slide * 0.3), c ? (i ? -0.5 : 0.5) : 0);
     }
     for (const i of [0, 1]) { // strings
       const k = R.kites[i], L = lines[i], u = L.u; trails[i].m.visible = false; if ((play && !k.attached) || (won && i) || (over && !i)) { L.m.visible = false; continue; }
