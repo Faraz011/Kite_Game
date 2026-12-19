@@ -65,7 +65,7 @@ window.SIM = (() => {
       id, ax, x: ax, y, px: ax, py: y, vx: 0, vy: 0, hd: 90, phd: 90, spin: id ? 1 : -1,
       burst: 0, thumkaCd: 0, flipCd: 0, thumkaWait: 0, zone: 'hold', pull: 0, lever: 35,
       line: T.launch_line, lineSpeed: 0, tension: 1, strain: 0, warned: false,
-      health: 100, slide: 0, attached: true, free: 0, lost: false, loose: 0, reelT: 0, payT: 0, pts,
+      health: 100, slide: 0, attached: true, free: 0, lost: false, loose: 0, stroke: 0, heat: 0, dir: 0, fresh: 0, reelT: 0, payT: 0, pts,
     };
   }
   function newRound(round, seed) {
@@ -76,6 +76,7 @@ window.SIM = (() => {
       kites: [makeKite(0, 70), makeKite(1, 70 + T.anchor_gap)],
       pench: { on: false, gap: 99, crossings: [], crossedLast: false, dealt: [0, 0], loser: -1, upar: false, time: 0 },
       bot: { rng: { s: (base ^ 0x3c6e) | 0 }, q: [], lever: 35, mode: 'seek', modeT: 0, err: 0, tx: 130, ty: 45, roamT: 0, tac: '', tacT: 0, limit: 85 },
+      loot: { rng: { s: (base ^ 0x77d1) | 0 }, next: T.loot_first, kite: null, n: 0 },
       debris: [], outcome: null, events: [],
     };
     schedule(R.wind, 0);
@@ -119,6 +120,11 @@ window.SIM = (() => {
     if (warn && !k.warned) R.events.push({ type: 'warn', id: k.id });
     k.warned = warn;
     if (k.strain >= CAP) k.lost = 'strain';
+    // A long steady stroke heats the string and bites deeper; every change of direction starts it cold.
+    const dir = Math.abs(k.lineSpeed) < 0.5 ? 0 : Math.sign(k.lineSpeed);
+    k.stroke = dir && dir === k.dir ? k.stroke + DT : 0; k.dir = dir;
+    k.heat = dir ? clamp(k.stroke / T.stroke_time, 0, 1) : Math.max(0, k.heat - DT * 4);
+    k.fresh = Math.max(0, k.fresh - DT);
     const n = 1 / 30;
     k.reelT = clamp(k.reelT + (k.lineSpeed < -0.1 ? DT : -DT * n), 0, 1);
     k.payT = clamp(k.payT + (k.lineSpeed > 0.1 ? DT : -DT * n), 0, 1);
@@ -203,7 +209,32 @@ window.SIM = (() => {
     }
     return out;
   }
-  const slideOf = k => Math.abs(k.lineSpeed) + T.slide_drag * Math.hypot(k.vx, k.vy) * k.tension;
+  const slideOf = k => (Math.abs(k.lineSpeed) * (T.stroke_cold + (T.stroke_hot - T.stroke_cold) * k.heat) * (k.lineSpeed > 0 ? T.dheel_bite : 1)
+    + T.slide_drag * Math.hypot(k.vx, k.vy) * k.tension) * (k.fresh > 0 ? T.loot_bite : 1);
+  // Strings fray as a round goes on, so a long round always comes to a cut.
+  const fray = R => 1 + clamp((R.tick * DT - T.fray_after) / 30, 0, 1) * (T.fray_max - 1);
+  // ---- Step 8: loose kites (lootna). One sails across on the wind; the first string or kite to touch its tail takes it.
+  function lootStep(R) {
+    const O = R.loot, t = R.tick * DT;
+    if (!O.kite) {
+      if (t < O.next) return;
+      O.kite = { n: O.n++, x: 30, y: 34 + 26 * draw(O.rng), px: 30, py: 40, t: 0, ph: draw(O.rng) * 6 };
+      O.kite.px = O.kite.x; O.kite.py = O.kite.y; R.events.push({ type: 'loot' });
+      return;
+    }
+    const L = O.kite; L.px = L.x; L.py = L.y; L.t += DT;
+    L.x += (0.8 * wind(R, L.x, L.y) + Math.sin(L.t * 1.3 + L.ph)) * DT; L.y += (Math.sin(L.t * 1.7 + L.ph) * 3 - 0.5) * DT;
+    const gone = () => { O.kite = null; O.next = t + T.loot_gap * (0.7 + 0.6 * draw(O.rng)); };
+    for (const k of R.kites) {
+      if (!k.attached) continue;
+      let near = Math.hypot(k.x - L.x, k.y - L.y);
+      for (let i = 4; i < N; i++) near = Math.min(near, Math.hypot(k.pts[i].x - L.x + 2, k.pts[i].y - L.y + 4));
+      if (near > T.loot_reach) continue;
+      k.fresh = T.loot_time; k.strain = Math.max(0, k.strain - 40);
+      R.events.push({ type: 'caught', id: k.id, x: L.x, y: L.y, n: L.n }); gone(); return;
+    }
+    if (L.x > SKY_W - 5 || L.y < 12) gone();
+  }
   function penchStep(R) {
     const P = R.pench, [a, b] = R.kites;
     a.slide = slideOf(a); b.slide = slideOf(b);
@@ -225,7 +256,7 @@ window.SIM = (() => {
     if (R.tick < ticks(T.launch_protect) || Math.abs(edge) < T.edge_min) return;
     const win = edge > 0 ? a : b, lose = edge > 0 ? b : a;
     P.loser = lose.id; P.edge = Math.abs(edge); P.upar = win.y - lose.y >= T.upar_height;
-    const dmg = T.damage_rate * P.edge * DT * (P.upar ? T.upar_bonus : 1)
+    const dmg = T.damage_rate * fray(R) * P.edge * DT * (P.upar ? T.upar_bonus : 1)
       * Math.min(P.crossings.length, T.crossings_max);
     lose.health = Math.max(0, lose.health - dmg); P.dealt[win.id] += dmg;
     if (lose.health <= 0) lose.lost = lose.lost || 'cut';
@@ -268,11 +299,12 @@ window.SIM = (() => {
   function botInput(R) {
     const B = R.bot, me = R.kites[1], foe = R.kites[0], t = R.tick * DT, P = R.pench;
     const sharp = Math.pow(T.bot_sharpen, R.round - 1), delay = Math.max(2, ticks(T.bot_delay * sharp));
+    const habit = [T.bot_khench_1, T.bot_khench_2, T.bot_khench_3][clamp(R.round, 1, 3) - 1]; // each round's rival has its own way to fight
     const rnd = () => draw(B.rng), want = { lever: 35, thumka: false, flip: false };
     const rollLimit = () => { B.limit = P.crossings.length && rnd() < T.bot_overpull * sharp ? 130 : 62 + 26 * rnd(); };
     if (P.crossings.length) {                         // in a pench: saw
-      if (!B.tac) { B.tac = rnd() < 0.35 ? 'hold' : rnd() < 0.5 ? 'khench' : 'dheel'; B.tacT = t; rollLimit(); }
-      if (t - B.tacT > 0.5 + delay * DT) {
+      if (!B.tac) { B.tac = rnd() < 0.25 ? 'hold' : rnd() < habit ? 'khench' : 'dheel'; B.tacT = t; rollLimit(); }
+      if (t - B.tacT > T.bot_patience + delay * DT) {
         B.tacT = t;
         if (P.loser === 1 || B.tac === 'hold') B.tac = B.tac === 'khench' ? 'dheel' : 'khench';
       }
@@ -281,8 +313,9 @@ window.SIM = (() => {
       want.lever = B.tac === 'khench' ? 100 : B.tac === 'dheel' ? 5 : 35;
     } else {                                           // fly to a target point
       if (P.gap > 0.5) B.tac = '';
-      const hunting = t > T.bot_hunt_at * sharp;
-      if (hunting && foe.attached) {                    // past the player's string, so its own lies across it
+      const hunting = t > T.bot_hunt_at * sharp, prize = R.loot.kite;
+      if (prize && me.fresh <= 0 && Math.hypot(prize.x - me.x, prize.y - me.y) < T.bot_greed) { B.tx = prize.x + 4; B.ty = prize.y; }
+      else if (hunting && foe.attached) {                    // past the player's string, so its own lies across it
         const q = foe.pts[7], qx = q.x - me.ax, qy = Math.max(q.y, 6), r = Math.hypot(qx, qy) || 1;
         B.tx = q.x + 14 * qx / r; B.ty = qy + 14 * qy / r;
       } else if (t > B.roamT) {
@@ -326,7 +359,7 @@ window.SIM = (() => {
     for (const k of R.kites) if (k.attached) { leverStep(R, k, inputs[k.id]); stringStep(R, k); }
     for (const k of R.kites) flightStep(R, k);
     for (const k of R.kites) if (k.attached) ropeStep(R, k);
-    if (!R.outcome) { penchStep(R); settle(R); }
+    if (!R.outcome) { penchStep(R); lootStep(R); settle(R); }
     for (const d of R.debris) {
       const n = d.pts.length - 1, k = R.kites[d.id];
       ropeMove(R, d.pts, 0, n);
