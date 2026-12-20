@@ -617,7 +617,7 @@ window.V3 = (() => {
       if (play) { F.x = lerp(k.px, k.x, blend); F.y = lerp(k.py, k.y, blend); F.hd = lerp(k.phd, k.hd, blend); K.gone = !k.attached && k.free > 5; }
       else if (won || over) { const w = (i === 0) === won; F.x = SIM.HOME + ((w ? (wide ? 36 : 62) : (wide ? 112 : 96)) - 70 + Math.sin(t * 0.9) * (w ? 9 : 4)) * 0.55 / WS; F.y = (w ? (wide ? 38 : 66) + Math.sin(t * 1.8) * 6 : (wide ? 22 : 30)) * 0.55 / WS; F.hd = w ? 90 + Math.cos(t * 0.9) * -55 : -60 + Math.sin(t * 1.3) * 25; }
       else if (pick) { K.gone = i === 1; F.x = SIM.HOME + (14 + Math.sin(t * 0.8) * 3) * 0.55 / WS; F.y = (34 + Math.sin(t * 1.3) * 2) * 0.55 / WS; F.hd = 90 + Math.sin(t * 0.8 + 1.4) * -20; }
-      else { F.x = SIM.HOME + ((i ? (wide ? 126 : 104) : (wide ? 33 : 62)) - 70 + Math.sin(t * 0.8 + i * 2) * 5) * 0.55 / WS; F.y = ((wide ? 31 - i * 3 : 62) + Math.sin(t * 1.3 + i) * 4) * 0.55 / WS; F.hd = 90 + Math.sin(t * 0.8 + i * 2 + 1.4) * -24; }
+      else { F.x = SIM.HOME + ((i ? (wide ? 126 : 104) : (wide ? 25 : 62)) - 70 + Math.sin(t * 0.8 + i * 2) * 5) * 0.55 / WS; F.y = ((wide ? 22 + i * 3 : 62) + Math.sin(t * 1.3 + i) * 4) * 0.55 / WS; F.hd = 90 + Math.sin(t * 0.8 + i * 2 + 1.4) * -24; }
       bowl(F.x, F.y, K.pos); K.g.visible = !K.gone; pts.push(K.pos);
       K.u.uBow.value = s.bow * 0.6; K.u.uRip.value = s.rip; K.u.uPh.value = s.ph; K.halo.material.opacity = mood === 'night' ? 0.16 : 0;
     }

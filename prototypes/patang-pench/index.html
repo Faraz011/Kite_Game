@@ -45,7 +45,7 @@ window.LOAD = (() => {
   const box = document.getElementById('load'), q = s => box.querySelector(s), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (/[?&](manual=1|render=cheap)/.test(location.search)) { box.remove(); return {}; } // a check reads the game at once
   // What has to arrive, by weight in KB; START is the game getting its sky, city and letters ready.
-  const PARTS = { 'art.js': 930, 'three.js': 180, 'meshes.js': 2050, 'real.js': 1136, 'view3d.js': 28, 'choose.js': 6, 'online.js': 10, 'stickers.js': 3 }, START = 420, LINE = 220;
+  const PARTS = { 'art.js': 930, 'three.js': 180, 'meshes.js': 2050, 'real.js': 1136, 'view3d.js': 28, 'choose.js': 6, 'menu.js': 5, 'online.js': 10, 'stickers.js': 3 }, START = 420, LINE = 220;
   const ALL = START + Object.values(PARTS).reduce((a, b) => a + b, 0), here = new Set(), me = { up: true, begun: 0 };
   const got = url => { const n = String(url).split('?')[0].split('/').pop(); if (PARTS[n]) here.add(n); };
   addEventListener('load', e => { if (e.target.src) got(e.target.src); }, true);
@@ -190,7 +190,8 @@ addEventListener('pointerdown', e => {
   if (e.button > 0) return;
   if (STICKERS.touch(p)) return;
   if (scene === 'play' || scene === 'pause') for (const i of ICONS()) if (Math.hypot(p.x - i.x, p.y - i.y) < 34) { hit.add(i.code); return; }
-  if (scene !== 'play') { hit.add('Tap'); if (usedTouch && scene === 'title') addEventListener('pointerup', widen, { capture: true, once: true }); return; } // a browser gives the full screen when the finger lifts, not when it lands
+  if (scene === 'title') return; // menu.js waits for the finger to lift: only then does a browser give the full screen, and nothing opens under the finger
+  if (scene !== 'play') { hit.add('Tap'); return; }
   const busy = [...grips.values()].map(g => g.i); if (busy.length > 1) return;
   const i = busy.length ? 1 - busy[0] : p.x < W * 0.3 ? 1 : p.x > W * 0.7 ? 0 : 1 - lastPalm; lastPalm = i;
   grips.set(e.pointerId, { i, x: p.x, y: p.y, x0: p.x, y0: p.y, ly: p.y, top: p.y, sx: p.x - MINE.steer * tune.steer_reach * H, t: e.timeStamp, up: 0, pt: e.timeStamp, py: p.y });
@@ -624,8 +625,6 @@ function windSpool(color) {
 function dress() { // both kites and strings as they were chosen
   SKIN.forEach((s, i) => { const k = state.R.kites[i], own = !i && CHOOSE.shown, kite = own ? PICK.kite : k.kite; s.kite = pictureOf(kite, i); if (!i) { s.string = KITS.threads[own ? PICK.thread : k.thread].color; windSpool(s.string); } V3.wear(i, kite, i ? '#0a6f6a' : s.string); });
 }
-/** From the title, or after a match: choose, then fly. */
-function choose() { if (scene !== 'title') { reset(); scene = 'title'; } CHOOSE.open('solo', () => { reset(); scene = 'play'; }, () => { reset(); }); }
 function reset() {
   const match = state ? state.match + 1 : 0, lesson = state ? state.lesson : 0;
   state = {
@@ -717,7 +716,7 @@ function again(dt) { // a short wait, so a last thumka never skips the end scree
   state.clock += dt; state.endT += dt; fall(dt); idleCloth(dt); state.cheer = scene === 'results' ? 1 : 0.1; stepFire(dt, scene === 'results' ? 0.45 : 0); stepDuels(dt);
   if (scene === 'results' && scraps.length < 60 && fx() < 0.3) tear(view.x + (fx() - 0.5) * W / view.s, view.y + H / 2 / view.s, 2, [YOU.main, YOU.second, RIVAL.second, CREAM]);
   if (state.online) { if (pressed('Escape') || (state.endT > 0.6 && ONLINE.gone && start())) ONLINE.home(); else if (state.endT > 0.6 && (start() || pressed('KeyR'))) ONLINE.rematch(); return; }
-  if (state.endT > 0.6 && (start() || pressed('KeyR'))) choose();
+  if (state.endT > 0.6 && (start() || pressed('KeyR'))) MENU.solo();
 }
 function endScreen(title, sub, won) {
   drawWorld(); ctx.fillStyle = mood === 'night' ? 'rgba(20,20,60,.12)' : V3.on ? 'rgba(10,16,32,.16)' : 'rgba(255,243,214,.3)'; ctx.fillRect(0, 0, W, H); if (!V3.on) drawScraps();
@@ -728,15 +727,6 @@ function endScreen(title, sub, won) {
   label(`${state.wins[0]} to ${state.wins[1]}`, W / 2, y - 14, 80, INK);
   const v = state.save; label(state.online ? `Online wins: ${v.online || 0}` : won ? (v.streak > 1 ? `${v.streak} wins in a row` : 'First win of a new streak') : `Best streak: ${v.best}`, W / 2, y + 48, 28, INK); label(`Loose kites caught: ${v.caught}`, W / 2, y + 84, 28, INK);
   const key = usedTouch ? 'Tap' : 'Enter', O = ONLINE; label(!state.online ? `${key} to fly again` : O.gone ? `${O.gone}. ${key} for the menu` : O.asked ? `Waiting for ${O.foe} to say yes` : O.wanted ? `${O.foe} wants a rematch! ${key} to fly` : `${key} for a rematch`, W / 2, state.online && !O.gone ? H * 0.785 : H * 0.84, 36, INK);
-}
-// Keys and what they do, for the title. A key with no cap is a thing you do.
-function keyRow(x, y, keys, what) {
-  ctx.font = `bold 24px ${FONT}`; let X = x;
-  for (const k of keys) {
-    const w = Math.max(38, ctx.measureText(k).width + 22); if (slim()) { ctx.fillStyle = 'rgba(255,255,255,.16)'; ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.roundRect(X, y - 16, w, 32, 8); ctx.fill(); ctx.stroke(); text(k, X + w / 2, y, 21, INK); X += w + 8; continue; } ctx.fillStyle = INK; ctx.beginPath(); ctx.roundRect(X, y - 13, w, 31, 7); ctx.fill();
-    ctx.fillStyle = '#ffffff'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.roundRect(X, y - 17, w, 31, 7); ctx.fill(); ctx.stroke(); text(k, X + w / 2, y - 1, 22, INK); X += w + 8;
-  }
-  text(what, x + 108, y, 25, INK, 'left');
 }
 const scenes = {
   figures: {
@@ -749,7 +739,7 @@ const scenes = {
     },
   },
   title: {
-    update(dt) { state.clock += dt; idleCloth(dt); stepDuels(dt); if (pressed('KeyO') && NET.ready && !ONLINE.open) ONLINE.enter(); else if (start() && !ONLINE.open) choose(); },
+    update(dt) { state.clock += dt; idleCloth(dt); stepDuels(dt); if (start() && !ONLINE.open) MENU.modes(); },
     draw() {
       const t = state.clock, wide = W > H, s = wide ? 13 : 9, r = wide ? 118 : 84, ky = H * (wide ? 0.43 : 0.32), R = state.R;
       view = { x: 88, y: H / 2 / s - (wide ? 9 : 15), s }; if (V3.on) V3.draw(); else { drawSky(); drawRoofs(R); }
@@ -758,14 +748,8 @@ const scenes = {
         const k = R.kites[i], X = sx(k.ax), Y = sy(0); ctx.beginPath(); ctx.moveTo(X, Y); ctx.quadraticCurveTo(lerp(X, x, 0.75), lerp(Y, y, 0.25) + 20, x, y); strokeString(SKIN[i], 0, false, t * 3);
         drawKite(x, y, hd, SKIN[i], r);
       });
-      display(TITLE, W / 2, H * (wide ? 0.145 : 0.12), wide ? 136 : 104, YOU.second, YOU.main); label('Cross strings. The faster string cuts.', W / 2, H * (wide ? 0.145 : 0.12) + (wide ? 93 : 80), 31, INK);
-      const touch = usedTouch || matchMedia('(pointer: coarse)').matches;
-      const rows = touch ? [[[], 'Pull down, hand over hand: khench. Faster flies faster'], [[], 'Push up, or flick up: it drops away, dheel'], [[], 'Slide left or right: turn the nose'], [[], 'Tap: thumka, a quick jerk']]
-        : [[['Drag'], 'Down pulls, up lets go, sideways turns'], [['W'], 'Pull, hand over hand (khench)'], [['S'], 'Let the line run (dheel)'], [['A', 'D'], 'Turn the nose'], [['Space'], 'Thumka, a quick jerk'], ...(V3.on ? [[['Right'], 'Hold the right button: look around']] : []), [['P', 'M'], 'Pause, mute']];
-      const pw = Math.min(W - 40, 610), y = H * (wide ? 0.325 : 0.475), gap = Math.min(touch ? 44 : 43, (H - y - 168) / rows.length); // room below for the online button
-      panel(W / 2 - pw / 2, y, pw, rows.length * gap + 22);
-      rows.forEach(([k, what], i) => { const Y = y + 33 + i * gap; if (k.length) keyRow(W / 2 - pw / 2 + 24, Y, k, what); else text(what, touch ? W / 2 : W / 2 - pw / 2 + 24 + 108, Y, 25, INK, touch ? 'center' : 'left'); });
-      label(`${touch ? 'Tap to start' : 'Enter to start'}. First to ${tune.wins_needed} cuts wins`, W / 2, y + rows.length * gap + 56, 34, INK);
+      if (MENU.shown || ONLINE.open) return; // a screen lies over the sky: the name makes room for it
+      display(TITLE, W / 2, H * 0.21, wide ? 158 : 112, YOU.second, YOU.main); label('Cross strings. The faster string cuts.', W / 2, H * 0.21 + (wide ? 108 : 84), 33, INK);
     },
   },
   play: {
@@ -819,7 +803,7 @@ function step() {
   if (pressed('KeyM')) { setMuted(!muted); hit.delete('KeyM'); }
   if (pressed('KeyV') && V3.can) { V3.on = !V3.on; if (!V3.on) V3.hide(); hit.delete('KeyV'); } // the flat picture is still there
   STICKERS.update(STEP);
-  if (CHOOSE.shown) { state.clock += STEP; idleCloth(STEP); CHOOSE.update(); } else scenes[scene].update(STEP); hit.clear(); ONLINE.tick(STEP); soundscape();
+  if (MENU.shown) { state.clock += STEP; idleCloth(STEP); stepDuels(STEP); MENU.update(); } else if (CHOOSE.shown) { state.clock += STEP; idleCloth(STEP); CHOOSE.update(); } else scenes[scene].update(STEP); hit.clear(); ONLINE.tick(STEP); MENU.tick(); soundscape();
 }
 let last, acc = 0, ALPHA = 1; // ALPHA: how far the frame is between the last two steps
 function tick() {
@@ -861,6 +845,7 @@ window.game = {
 </script>
 <script src="view3d.js"></script>
 <script src="choose.js"></script>
+<script src="menu.js"></script>
 <script src="online.js"></script>
 <script src="stickers.js"></script>
 <script>
