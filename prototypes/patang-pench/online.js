@@ -2,7 +2,7 @@
 // The online match as the player meets it: the menu, the friend link, the rounds and the rematch. net.js keeps the two skies the same.
 'use strict';
 window.ONLINE = (() => {
-  let line = null, duel = null, foe = '', gone = '', asked = 0, shown = '', sure = false, looked = 0;
+  let line = null, duel = null, foe = '', gone = '', asked = 0, shown = '', sure = false, looked = 0, wide = false;
   const NAME = 'patang-pench-name', LOST = 12; // s of silence before the other player counts as gone
   // The look: dark glass over the sky, paper strips with kite-pointed ends for buttons, and the game's own two kites.
   const css = document.createElement('style'); css.textContent = `
@@ -118,6 +118,7 @@ window.ONLINE = (() => {
   // Host: the next round, or a new match.
   function open(n, fresh) { duel.open(n, crypto.getRandomValues(new Uint32Array(1))[0] >>> 4, fresh ? [0, 0] : state.wins); begin(fresh); }
   function begin(fresh) {
+    if (fresh) wide = false;
     if (shown) close(); if (CHOOSE.shown) CHOOSE.close(); if (fresh || !state.online) reset(); state.online = true; sure = false;
     state.wins = duel.host ? [...duel.wins] : [...duel.wins].reverse(); startRound(duel.n, duel.view([])); scene = 'play';
   }
@@ -125,7 +126,9 @@ window.ONLINE = (() => {
   function home() { quit(); reset(); scene = 'title'; }
   function askLeave() { if (shown === 'leave') return close(); panel('leave', close, el('h2', { textContent: 'Leave the match?' }), el('p', { textContent: `The match goes on while you decide. If you leave, ${foe} wins.` }), el('div', { className: 'row' }, button('Keep flying', close, true), button('Leave', () => { close(); home(); }))); box.firstChild.classList.add('center'); }
 
-  go.append(kite('you'), 'Play online ', el('small', { textContent: '1 vs 1' }), kite('rival')); go.onclick = () => enter();
+  go.append(kite('you'), 'Play online ', el('small', { textContent: '1 vs 1' }), kite('rival')); go.onclick = () => { if (usedTouch) widen(); enter(); };
+  // Sharing a code or a call can end the full screen, and a match that starts by itself may not ask for it: its first touch does, once.
+  addEventListener('pointerup', e => { if (e.pointerType === 'touch' && state.online && scene === 'play' && !wide && !document.fullscreenElement) { wide = true; widen(); } }, true);
   const again = button('Change kite', () => CHOOSE.open('rematch', () => { if (!duel || gone) return home(); duel.kit = [PICK.kite, PICK.thread]; ONLINE.rematch(); }, () => dress())); again.id = 'newKite'; again.hidden = true; document.body.append(again);
   for (const t of ['pointerdown', 'pointerup', 'keydown', 'keyup']) again.addEventListener(t, e => e.stopPropagation());
   const seat = () => { again.style.top = go.style.top = canvas.offsetTop + canvas.offsetHeight * 0.965 + 'px'; }; addEventListener('resize', seat); seat(); // on the picture, not on the bars around it
