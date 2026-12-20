@@ -23,6 +23,7 @@
 - After play: "now first we have to make it like the whole game feel like we have add so that players can select kites and thread before every game and all other stuff use the relevant skills for the packs we had downloaded and make it"
 - After play: "the kite and thread dynamics are still very bad , like on dheel the kite should go down , on kheech with speed it should move in that direction and other very basic and and important things are missing, like the thread is waving due to wind and other things use an agent  and skills to research about these things and fix them"
 - After play: "i meant thread should not move so much due to wind"
+- After play: "add something like the emojis sending feature for one v one , adn they should be relevant to design and some other things"
 
 **Pitch:** Fly a fighter kite with your own two hands on a live string, and out-slide your rival's string until it snaps: Bo-kaata!
 
