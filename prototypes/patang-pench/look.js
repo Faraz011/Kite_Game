@@ -37,7 +37,7 @@ function setMood(name) {
     a.lit = c; const m = mood; freeze(c, b => { if (a.lit === c && litFor === m) a.lit = b; });
   }
 }
-const moodOf = round => params.get('mood') || (round >= 3 ? 'night' : round === 2 ? 'dusk' : 'noon');
+const moodOf = round => params.get('mood') || (!state.online && PICK.sky !== 'day' ? PICK.sky : round >= 3 ? 'night' : round === 2 ? 'dusk' : 'noon');
 
 // ---- Small painted lights, drawn once ------------------------------------------------------------
 const glows = {};

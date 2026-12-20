@@ -8,7 +8,7 @@
 'use strict';
 window.NET = (() => {
   const LIVE = 'wss://dkbivkprxb.execute-api.ap-south-1.amazonaws.com/live'; // the server's address: the stack's Address output. Empty: no online play
-  const RULES = 1; // raise it when sim.js or the messages change: only players with the same rules meet
+  const RULES = 2; // raise it when sim.js or the messages change: only players with the same rules meet
   const DELAY = 2, SEND = 0.1, GUESS = 45, MARK = 30; // ticks your own hand waits; s between messages; most ticks flown on a guess; ticks between the host's checks
   const REST = { reel: 0, steer: 0, thumka: false };
   const copy = o => { if (o === null || typeof o !== 'object') return o; if (Array.isArray(o)) return o.map(copy); const n = {}; for (const k in o) n[k] = copy(o[k]); return n; };
@@ -36,15 +36,15 @@ window.NET = (() => {
   const mark = R => R.kites.flatMap(k => [k.x, k.y, k.hd, k.line, k.health, k.strain]);
 
   class Duel {
-    constructor(host, send) { Object.assign(this, { host, send, g: 0, match: 0, want: 0, theirs: 0, wins: [0, 0], since: 0, quiet: 0, fixes: 0, early: [], ended: false }); }
+    constructor(host, send) { Object.assign(this, { host, send, g: 0, match: 0, want: 0, theirs: 0, wins: [0, 0], kit: SIM.known(), foeKit: SIM.known(), met: false, since: 0, quiet: 0, fixes: 0, early: [], ended: false }); }
     // Host: opens the next round, or a new match.
-    open(n, seed, wins) { this.g++; this.begin(this.g, n, seed, wins); this.flush(); }
-    begin(g, n, seed, wins) {
-      Object.assign(this, { g, n, seed, wins: [...wins], T: 0, lead: 0, theirLead: 0, pace: 1, peerDone: false, ended: false, snap: null, checks: [], marks: new Map(), err: [0, 1].map(() => ({ x: 0, y: 0, h: 0 })), shown: null, held: false });
+    open(n, seed, wins) { this.g++; this.begin(this.g, n, seed, wins, [this.kit, this.foeKit]); this.flush(); }
+    begin(g, n, seed, wins, kits) {
+      Object.assign(this, { g, n, seed, kits, wins: [...wins], T: 0, lead: 0, theirLead: 0, pace: 1, peerDone: false, ended: false, snap: null, checks: [], marks: new Map(), err: [0, 1].map(() => ({ x: 0, y: 0, h: 0 })), shown: null, held: false });
       this.me = this.host ? 0 : 1;
       this.ins = [[REST], [REST]]; for (const a of this.ins) for (let i = 0; i < DELAY; i++) a.push(REST);
       this.have = [DELAY, DELAY]; this.ack = DELAY;
-      this.base = SIM.newRound(n, seed, true); this.base.guess = !this.host; this.now = copy(this.base); this.now.guess = true;
+      this.base = SIM.newRound(n, seed, true, kits); this.base.guess = !this.host; this.now = copy(this.base); this.now.guess = true;
       return this.view([]);
     }
     // One tick of the rules with your hand's input. Returns the sky as you see it.
@@ -96,16 +96,16 @@ window.NET = (() => {
     // Call it often; dt in s. It sends ten messages a second in a fight, fewer when nothing happens.
     pump(dt) { this.since += dt; this.quiet += dt; if (this.since >= (this.g && !this.ended ? SEND : 0.25)) this.flush(); }
     flush() {
-      this.since = 0; const p = { g: this.g, m: this.want }; if (!this.g) return this.send(p);
+      this.since = 0; const p = { g: this.g, m: this.want, k: this.kit }; if (!this.g) return this.send(p);
       const first = this.ack + 1, i = []; for (let t = first; t <= Math.min(this.have[this.me], first + 89); t++) i.push(...inPack(this.ins[this.me][t]));
       Object.assign(p, { t: this.T, l: Math.round(this.lead * 10) / 10, a: this.have[1 - this.me], f: first, i }); if (this.ended) p.e = 1;
-      if (this.host) { Object.assign(p, { n: this.n, s: this.seed, w: this.wins, M: this.match }); if (this.base.outcome) { if (!this.peerDone) p.E = this.final; } else if (this.snap) { p.S = this.snap; this.snap = null; } }
+      if (this.host) { Object.assign(p, { n: this.n, s: this.seed, w: this.wins, M: this.match, K: this.kits }); if (this.base.outcome) { if (!this.peerDone) p.E = this.final; } else if (this.snap) { p.S = this.snap; this.snap = null; } }
       this.send(p);
     }
     // A message came. Returns 'round' when it opened one.
     hear(p) {
-      this.quiet = 0; this.theirs = Math.max(this.theirs, p.m || 0); let opened;
-      if (p.g > this.g) { if (this.host) return; this.newMatch = p.M !== this.match; this.match = p.M; this.begin(p.g, p.n, p.s, p.w); opened = 'round'; }
+      this.quiet = 0; this.theirs = Math.max(this.theirs, p.m || 0); let opened; if (p.k) { this.foeKit = SIM.known(p.k); this.met = true; } // what the other flies: the host opens a match once it knows
+      if (p.g > this.g) { if (this.host) return; this.newMatch = p.M !== this.match; this.match = p.M; this.begin(p.g, p.n, p.s, p.w, (p.K || []).map(SIM.known)); opened = 'round'; }
       if (p.g !== this.g || !p.g) return opened;
       const you = 1 - this.me, I = this.ins[you]; if (p.e) this.peerDone = true;
       for (let j = 0; j < p.i.length / 3; j++) { const t = p.f + j; if (t === this.have[you] + 1) { I[t] = unPack(p.i, j * 3); this.have[you] = t; } }
@@ -124,7 +124,7 @@ window.NET = (() => {
   // ---- The line to the server -----------------------------------------------------------------
   const here = typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
   const address = () => here ? new URLSearchParams(location.search).get('server') || 'ws://127.0.0.1:8124' : LIVE;
-  function version() { let h = RULES; for (const c of JSON.stringify(CONFIG)) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return RULES + '.' + h.toString(36); } // the tuning counts as rules
+  function version() { let h = RULES; for (const c of JSON.stringify([CONFIG, KITS])) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return RULES + '.' + h.toString(36); } // the tuning counts as rules
   function link(first, on) { // on(message) for every message, and {t:'closed'} at the end
     const ws = new WebSocket(address()); let done = false, ping = 0;
     const end = () => { if (done) return; done = true; clearInterval(ping); on({ t: 'closed' }); };

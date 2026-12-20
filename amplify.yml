@@ -7,7 +7,7 @@ frontend:
       commands:
         - mkdir -p site/assets site/vendor
         - cd prototypes/patang-pench
-        - cp index.html config.js sim.js net.js online.js sound.js look.js view3d.js ../../site/
+        - cp index.html config.js sim.js net.js choose.js online.js sound.js look.js view3d.js ../../site/
         - cp -r assets/art.js assets/meshes.js assets/real.js assets/font ../../site/assets/
         - cp vendor/three.js ../../site/vendor/
         - cd ../..
