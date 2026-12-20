@@ -103,7 +103,7 @@ window.ONLINE = (() => {
     else if (m.t === 'none') menu('That code is not waiting any more. Ask your friend for a new one.');
     else if (m.t === 'busy') menu('The server is busy. Try again in a moment.');
     else if (m.t === 'start') {
-      foe = m.n; gone = ''; duel = new NET.Duel(m.host, line.send); duel.kit = [PICK.kite, PICK.thread]; if (m.host) duel.match = 1; // the host opens it when the first message says what the other flies
+      foe = m.n; gone = ''; duel = new NET.Duel(m.host, line.send); duel.kit = [PICK.kite, PICK.thread]; duel.onSticker = i => STICKERS.got(i); if (m.host) duel.match = 1; // the host opens it when the first message says what the other flies
       wait('Opponent found', `You fly against ${foe}.`, versus(foe));
     } else if (m.t === 'm' && duel && !gone) { if (duel.hear(m.d) === 'round') begin(duel.newMatch); else if (duel.host && !duel.g && duel.met) open(1, true); }
     else if (m.t === 'left') left();

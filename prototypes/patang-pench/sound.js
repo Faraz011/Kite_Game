@@ -85,6 +85,7 @@ window.SOUND = (() => {
     warn: play(() => { note(at(), 880, 880, 0.1, 0.2, 'square'); note(at(0.13), 880, 880, 0.1, 0.2, 'square'); }),
     hot: play(() => { note(at(), 700, 1500, 0.22, 0.12, 'sawtooth'); hiss(at(), 4200, 3, 0.2, 0.2); }),
     loot: play(() => { [0, 0.09].forEach((d, i) => note(at(d), [1174, 1568][i], [1174, 1568][i], 0.35, 0.12, 'triangle')); }),
+    sticker: play((notes, mine) => { notes.forEach((f, i) => note(at(i * 0.085), f * (mine ? 1 : 0.75), f * (mine ? 1 : 0.75), 0.22, mine ? 0.1 : 0.17, 'triangle')); hiss(at(), 2600, 1.2, 0.04, 0.12); }), // paper, and a few notes
     caught: play(mine => { (mine ? [587, 740, 880, 1174] : [440, 370]).forEach((f, i) => note(at(i * 0.07), f, f, 0.4, 0.2, 'triangle')); hiss(at(), 2400, 1, 0.15, 0.25); }),
     snap: play(() => { hiss(at(), 2800, 0.6, 0.09, 1.2); note(at(), 2400, 180, 0.22, 0.5, 'sawtooth'); note(at(), 95, 38, 0.8, 0.9, 'sine'); }),
     won: play(() => { // a shehnai-like call, then rolling drums

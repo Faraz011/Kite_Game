@@ -96,15 +96,16 @@ window.NET = (() => {
     // Call it often; dt in s. It sends ten messages a second in a fight, fewer when nothing happens.
     pump(dt) { this.since += dt; this.quiet += dt; if (this.since >= (this.g && !this.ended ? SEND : 0.25)) this.flush(); }
     flush() {
-      this.since = 0; const p = { g: this.g, m: this.want, k: this.kit }; if (!this.g) return this.send(p);
+      this.since = 0; const p = { g: this.g, m: this.want, k: this.kit }; if (this.sent) p.z = this.sent; if (!this.g) return this.send(p);
       const first = this.ack + 1, i = []; for (let t = first; t <= Math.min(this.have[this.me], first + 89); t++) i.push(...inPack(this.ins[this.me][t]));
       Object.assign(p, { t: this.T, l: Math.round(this.lead * 10) / 10, a: this.have[1 - this.me], f: first, i }); if (this.ended) p.e = 1;
       if (this.host) { Object.assign(p, { n: this.n, s: this.seed, w: this.wins, M: this.match, K: this.kits }); if (this.base.outcome) { if (!this.peerDone) p.E = this.final; } else if (this.snap) { p.S = this.snap; this.snap = null; } }
       this.send(p);
     }
+    sticker(i) { this.sent = [(this.sent ? this.sent[0] : 0) + 1, i]; this.flush(); } // its count and its number go with every message, so a lost one costs nothing
     // A message came. Returns 'round' when it opened one.
     hear(p) {
-      this.quiet = 0; this.theirs = Math.max(this.theirs, p.m || 0); let opened; if (p.k) { this.foeKit = SIM.known(p.k); this.met = true; } // what the other flies: the host opens a match once it knows
+      this.quiet = 0; this.theirs = Math.max(this.theirs, p.m || 0); let opened; if (p.k) { this.foeKit = SIM.known(p.k); this.met = true; } if (Array.isArray(p.z) && p.z[0] > (this.seen || 0)) { this.seen = p.z[0]; this.onSticker?.(p.z[1]); } // what the other flies: the host opens a match once it knows
       if (p.g > this.g) { if (this.host) return; this.newMatch = p.M !== this.match; this.match = p.M; this.begin(p.g, p.n, p.s, p.w, (p.K || []).map(SIM.known)); opened = 'round'; }
       if (p.g !== this.g || !p.g) return opened;
       const you = 1 - this.me, I = this.ins[you]; if (p.e) this.peerDone = true;
