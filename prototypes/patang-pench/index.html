@@ -142,7 +142,7 @@ function fit() { // fills the window at any size and pixel ratio
   ctx.setTransform(r, 0, 0, r, 0, 0); ctx.imageSmoothingEnabled = !PIXEL; ctx.imageSmoothingQuality = 'high';
   if (window.V3) V3.fit();
 }
-addEventListener('resize', () => { fit(); drawFrame(); }); fit(); // redrawn at once, so turning a phone never flashes
+addEventListener('resize', () => { fit(); if (LOAD.begun) drawFrame(); }); fit(); // redrawn at once, so turning a phone never flashes; while it loads there is nothing to draw yet
 function clear(c) { ctx.fillStyle = c; ctx.fillRect(0, 0, W, H); }
 // In the realistic 3D view the words are plain white on dark glass; the flat picture keeps its paper look.
 const slim = () => !!(window.V3 && V3.on), GLASS = 'rgba(12,17,28,.5)', LIGHT = { '#2a1c33': '#ffffff', '#d4101c': '#ff8474', '#c2410c': '#ffb65c' };
@@ -725,7 +725,7 @@ function endScreen(title, sub, won) {
   if (!V3.on) drawKite(W / 2 + (won ? -dx : dx), y + Math.sin(t * 2) * 10, 90 + Math.sin(t) * 10, up, wide ? 112 : 88); // the winner flies, the other one tumbles
   if (!V3.on) drawKite(W / 2 + (won ? dx : -dx), y + 40, -60 + Math.sin(t * 1.3) * 25, lost, wide ? 66 : 54);
   label(`${state.wins[0]} to ${state.wins[1]}`, W / 2, y - 14, 80, INK);
-  const v = state.save; label(state.online ? `Online wins: ${v.online || 0}` : won ? (v.streak > 1 ? `${v.streak} wins in a row` : 'First win of a new streak') : `Best streak: ${v.best}`, W / 2, y + 48, 28, INK); label(`Loose kites caught: ${v.caught}`, W / 2, y + 84, 28, INK);
+  const v = state.save; label(state.online ? `${ONLINE.no ? `Match no. ${ONLINE.no}. ` : ''}Online wins: ${v.online || 0}` : won ? (v.streak > 1 ? `${v.streak} wins in a row` : 'First win of a new streak') : `Best streak: ${v.best}`, W / 2, y + 48, 28, INK); label(`Loose kites caught: ${v.caught}`, W / 2, y + 84, 28, INK);
   const key = usedTouch ? 'Tap' : 'Enter', O = ONLINE; label(!state.online ? `${key} to fly again` : O.gone ? `${O.gone}. ${key} for the menu` : O.asked ? `Waiting for ${O.foe} to say yes` : O.wanted ? `${O.foe} wants a rematch! ${key} to fly` : `${key} for a rematch`, W / 2, state.online && !O.gone ? H * 0.785 : H * 0.84, 36, INK);
 }
 const scenes = {

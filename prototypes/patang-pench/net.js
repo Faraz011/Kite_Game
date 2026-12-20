@@ -132,7 +132,7 @@ window.NET = (() => {
     ws.onopen = () => ws.send(JSON.stringify({ ...first, v: version() }));
     ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch { return; } if (!done && m.t) on(m); };
     ws.onclose = ws.onerror = end; ping = setInterval(() => { if (ws.readyState === 1) ws.send('{"a":"ping"}'); }, 240000); // the server hangs up on ten silent minutes
-    return { send: d => { if (ws.readyState === 1) ws.send(JSON.stringify({ a: 'm', d })); }, close() { done = true; clearInterval(ping); ws.close(); } };
+    return { send: d => { if (ws.readyState === 1) ws.send(JSON.stringify({ a: 'm', d })); }, tell(a) { if (ws.readyState === 1) ws.send(JSON.stringify({ a })); }, close() { done = true; clearInterval(ping); ws.close(); } };
   }
   return { Duel, link, get ready() { return !!address(); } };
 })();

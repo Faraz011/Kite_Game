@@ -2,7 +2,7 @@
 # It pairs two players and passes messages between them. The rules run in the two browsers, never here.
 # online/local.cjs runs the very same code on your own computer.
 AWSTemplateFormatVersion: '2010-09-09'
-Description: Patang Pench - online 1 vs 1 match server (WebSocket API, one Lambda, one DynamoDB table)
+Description: Patang Pench - online 1 vs 1 match server (WebSocket API, one Lambda, one DynamoDB table, one dashboard)
 
 Resources:
   Table:                       # who is waiting, which code is whose, who flies against whom; rows delete themselves
@@ -24,7 +24,7 @@ Resources:
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
-              - { Effect: Allow, Action: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:DeleteItem'], Resource: !GetAtt Table.Arn }
+              - { Effect: Allow, Action: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:DeleteItem', 'dynamodb:UpdateItem'], Resource: !GetAtt Table.Arn }
               - { Effect: Allow, Action: 'execute-api:ManageConnections', Resource: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*' }
               - { Effect: Allow, Action: ['logs:CreateLogStream', 'logs:PutLogEvents'], Resource: !GetAtt Log.Arn }
 
@@ -44,7 +44,7 @@ Resources:
       Environment: { Variables: { TABLE: !Ref Table } }
       Code:
         ZipFile: |
-          const { DynamoDBClient, GetItemCommand, PutItemCommand, DeleteItemCommand } = require('@aws-sdk/client-dynamodb');
+          const { DynamoDBClient, GetItemCommand, PutItemCommand, DeleteItemCommand, UpdateItemCommand } = require('@aws-sdk/client-dynamodb');
           const { ApiGatewayManagementApiClient, PostToConnectionCommand } = require('@aws-sdk/client-apigatewaymanagementapi');
           const db = new DynamoDBClient({}), TableName = process.env.TABLE, peers = new Map();
           let api;
@@ -67,10 +67,20 @@ Resources:
             try { await api.send(new PostToConnectionCommand({ ConnectionId: conn, Data: JSON.stringify(msg) })); return true; }
             catch (e) { if (e.name === 'GoneException' || e.$metadata?.httpStatusCode === 410) return false; throw e; }
           };
-          const pair = async (a, b) => { // a waited, so a holds the match
+          // Every match gets the next number; numbers start at 1001. It is a number, not a total: the dashboard counts the log lines.
+          const count = async (kind, players) => {
+            try { // a match never waits for its number, and never fails for want of one
+              const q = { ...key('N#match'), UpdateExpression: 'SET n = if_not_exists(n, :from) + :one', ExpressionAttributeValues: { ':from': { N: '1000' }, ':one': { N: '1' } }, ReturnValues: 'UPDATED_NEW' };
+              const n = Number((await db.send(new UpdateItemCommand(q))).Attributes.n.N);
+              console.warn('match_started no ' + n + ' kind_' + kind);
+              await Promise.all(players.map(c => post(c, { t: 'no', n })));
+            } catch (e) { console.warn('count_failed ' + e.name); }
+          };
+          const pair = async (a, b, kind) => { // a waited, so a holds the match
             await Promise.all([put('C#' + a.conn, { peer: b.conn }), put('C#' + b.conn, { peer: a.conn })]);
             if (!await post(a.conn, { t: 'start', host: true, n: b.name })) return false;
             await post(b.conn, { t: 'start', host: false, n: a.name });
+            await count(kind, [a.conn, b.conn]);
             return true;
           };
           const wait = (pk, me) => put('C#' + me.conn, { wait: pk });
@@ -78,7 +88,7 @@ Resources:
             async quick(me, v) {
               for (let i = 0; i < 6; i++) {
                 const other = await take('Q#' + v);
-                if (other && other.conn !== me.conn) { if (await pair(other, me)) return; continue; }
+                if (other && other.conn !== me.conn) { if (await pair(other, me, 'random')) return; continue; }
                 await wait('Q#' + v, me); // first, so a pairing is never written over
                 if (await put('Q#' + v, me, true)) return post(me.conn, { t: 'wait' });
               }
@@ -95,7 +105,7 @@ Resources:
             },
             async join(me, v, c) {
               const other = await take('R#' + v + '#' + c);
-              if (!other || other.conn === me.conn || !await pair(other, me)) return post(me.conn, { t: 'none' });
+              if (!other || other.conn === me.conn || !await pair(other, me, 'friend')) return post(me.conn, { t: 'none' });
             },
           };
           exports.handler = async ev => {
@@ -112,6 +122,11 @@ Resources:
             if (m.a === 'm') { // the fight: pass it on
               if (!peers.has(conn)) { const me = await get('C#' + conn); if (!me?.peer) return ok; if (peers.size > 5000) peers.clear(); peers.set(conn, me.peer); }
               if (!await post(peers.get(conn), { t: 'm', d: m.d })) await post(conn, { t: 'left' });
+              return ok;
+            }
+            if (['again', 'end', 'left'].includes(m.a)) { // the players say how it went on: a rematch, a finished match, a match left half way
+              const me = await get('C#' + conn); if (!me?.peer) return ok;
+              if (m.a === 'again') await count('rematch', [conn, me.peer]); else console.warn(m.a === 'end' ? 'match_finished' : 'match_left');
               return ok;
             }
             const word = (s, n) => String(s ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, n);
@@ -154,7 +169,64 @@ Resources:
       Principal: apigateway.amazonaws.com
       SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*'
 
+  # ---- What to watch. The function writes one log line for each match; these turn the lines into numbers ----
+  Started:
+    Type: AWS::Logs::MetricFilter
+    Properties: { LogGroupName: !Ref Log, FilterPattern: '"match_started"', MetricTransformations: [{ MetricNamespace: PatangPench, MetricName: MatchesStarted, MetricValue: '1', Unit: Count }] }
+  Random:
+    Type: AWS::Logs::MetricFilter
+    Properties: { LogGroupName: !Ref Log, FilterPattern: '"kind_random"', MetricTransformations: [{ MetricNamespace: PatangPench, MetricName: RandomMatches, MetricValue: '1', Unit: Count }] }
+  Friend:
+    Type: AWS::Logs::MetricFilter
+    Properties: { LogGroupName: !Ref Log, FilterPattern: '"kind_friend"', MetricTransformations: [{ MetricNamespace: PatangPench, MetricName: FriendMatches, MetricValue: '1', Unit: Count }] }
+  Rematch:
+    Type: AWS::Logs::MetricFilter
+    Properties: { LogGroupName: !Ref Log, FilterPattern: '"kind_rematch"', MetricTransformations: [{ MetricNamespace: PatangPench, MetricName: Rematches, MetricValue: '1', Unit: Count }] }
+  Finished:
+    Type: AWS::Logs::MetricFilter
+    Properties: { LogGroupName: !Ref Log, FilterPattern: '"match_finished"', MetricTransformations: [{ MetricNamespace: PatangPench, MetricName: MatchesFinished, MetricValue: '1', Unit: Count }] }
+  Left:
+    Type: AWS::Logs::MetricFilter
+    Properties: { LogGroupName: !Ref Log, FilterPattern: '"match_left"', MetricTransformations: [{ MetricNamespace: PatangPench, MetricName: MatchesLeft, MetricValue: '1', Unit: Count }] }
+
+  Trouble:                     # red on the dashboard when the function fails; it sends no mail
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: The Patang Pench match server failed at least once in five minutes
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref Function }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  Board:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: patang-pench
+      DashboardBody: !Sub |
+        { "start": "-PT24H", "widgets": [
+          { "type": "metric", "x": 0, "y": 0, "width": 18, "height": 5, "properties": { "title": "Online matches", "view": "singleValue", "region": "${AWS::Region}", "stat": "Sum", "period": 300, "setPeriodToTimeRange": true, "sparkline": false, "metrics": [
+            ["PatangPench", "MatchesStarted", { "label": "Started", "color": "#e08a00" }], [".", "MatchesFinished", { "label": "Finished", "color": "#0a8f8a" }], [".", "MatchesLeft", { "label": "Left half way", "color": "#d81e78" }], ["AWS/ApiGateway", "ConnectCount", "ApiId", "${Api}", { "label": "Connections", "color": "#6a55d6" }] ] } },
+          { "type": "alarm", "x": 18, "y": 0, "width": 6, "height": 5, "properties": { "title": "Server health", "alarms": ["${Trouble.Arn}"] } },
+          { "type": "metric", "x": 0, "y": 5, "width": 12, "height": 6, "properties": { "title": "Matches by kind", "view": "timeSeries", "stacked": true, "region": "${AWS::Region}", "stat": "Sum", "period": 300, "yAxis": { "left": { "min": 0 } }, "metrics": [
+            ["PatangPench", "RandomMatches", { "label": "Random opponent", "color": "#e08a00" }], [".", "FriendMatches", { "label": "Friend by code", "color": "#0a8f8a" }], [".", "Rematches", { "label": "Rematch", "color": "#d81e78" }] ] } },
+          { "type": "metric", "x": 12, "y": 5, "width": 12, "height": 6, "properties": { "title": "Messages a minute", "view": "timeSeries", "region": "${AWS::Region}", "stat": "Sum", "period": 60, "yAxis": { "left": { "min": 0 } }, "metrics": [
+            ["AWS/ApiGateway", "MessageCount", "ApiId", "${Api}", { "label": "Messages", "color": "#6a55d6" }] ] } },
+          { "type": "metric", "x": 0, "y": 11, "width": 12, "height": 6, "properties": { "title": "Server time for a message (ms)", "view": "timeSeries", "region": "${AWS::Region}", "period": 60, "yAxis": { "left": { "min": 0 } }, "metrics": [
+            ["AWS/ApiGateway", "IntegrationLatency", "ApiId", "${Api}", { "label": "Half are faster than", "stat": "p50", "color": "#0a8f8a" }], ["...", { "label": "19 in 20 are faster than", "stat": "p95", "color": "#d81e78" }] ] } },
+          { "type": "metric", "x": 12, "y": 11, "width": 12, "height": 6, "properties": { "title": "Errors", "view": "timeSeries", "region": "${AWS::Region}", "stat": "Sum", "period": 300, "yAxis": { "left": { "min": 0 } }, "metrics": [
+            ["AWS/Lambda", "Errors", "FunctionName", "${Function}", { "label": "Function failed" }], [".", "Throttles", ".", ".", { "label": "Function held back" }], ["AWS/ApiGateway", "ClientError", "ApiId", "${Api}", { "label": "Refused messages" }], [".", "ExecutionError", ".", ".", { "label": "Gateway failed" }] ] } },
+          { "type": "log", "x": 0, "y": 17, "width": 24, "height": 6, "properties": { "title": "Latest matches", "view": "table", "region": "${AWS::Region}", "query": "SOURCE '${Log}' | fields @timestamp, message | filter @message like /match_/ | sort @timestamp desc | limit 20" } }
+        ] }
+
 Outputs:
+  Dashboard:
+    Description: Matches, messages, speed and errors, in the AWS console
+    Value: !Sub 'https://${AWS::Region}.console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards/dashboard/${Board}'
   Address:
     Description: Put this in net.js as LIVE
     Value: !Sub 'wss://${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}/live'

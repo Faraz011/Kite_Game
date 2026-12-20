@@ -10,11 +10,12 @@ const no = name => Object.assign(new Error(name), { name });
 const command = type => class { constructor(input) { Object.assign(this, { type, input }); } };
 const aws = {
   '@aws-sdk/client-dynamodb': {
-    GetItemCommand: command('get'), PutItemCommand: command('put'), DeleteItemCommand: command('delete'),
+    GetItemCommand: command('get'), PutItemCommand: command('put'), DeleteItemCommand: command('delete'), UpdateItemCommand: command('update'),
     DynamoDBClient: class { async send({ type, input: q }) {
       const pk = (q.Key || q.Item).pk.S, old = table.get(pk);
       if (type === 'get') return { Item: old };
       if (type === 'put') { if (q.ConditionExpression && old) throw no('ConditionalCheckFailedException'); table.set(pk, q.Item); return {}; }
+      if (type === 'update') { const v = q.ExpressionAttributeValues, n = { N: String(Number(old?.n.N ?? v[':from'].N) + Number(v[':one'].N)) }; table.set(pk, { ...q.Key, n }); return { Attributes: { n } }; } // the match number, the only one
       if (q.ConditionExpression && old?.conn?.S !== q.ExpressionAttributeValues[':c'].S) throw no('ConditionalCheckFailedException');
       table.delete(pk); return { Attributes: old };
     } },
