@@ -559,7 +559,7 @@ function drawStrain(k, x, y, r) { // round your kite, where you are already look
 const LESSONS = [ // way: where the hand goes, shown by moving arrows
   { way: [0, 1], s: () => usedTouch ? 'Put a finger on the sky and pull down, again and again: khench' : 'Hold the mouse button and pull down, again and again (or W): khench', done: () => state.learn.surged > 1.2 },
   { way: [1, 0], s: () => usedTouch ? 'Slide your hand left or right: the nose follows it' : 'Move the hand left or right (or A and D): the nose follows it', done: () => state.learn.turned > 160 },
-  { way: [0, -1], s: () => usedTouch ? 'Push your hand up, dheel: a little feeds line, all the way sets it loose' : 'Push the hand up (or S), dheel: the kite goes loose and twirls away', done: () => state.learn.gave > 0.8 },
+  { way: [0, -1], s: () => usedTouch ? 'Push your hand up, dheel: the kite lets go, drops and drifts away' : 'Push the hand up (or S), dheel: the kite lets go, drops and drifts away', done: () => state.learn.gave > 0.8 },
   { s: () => usedTouch ? 'Tap for a thumka: a quick jerk along the nose' : 'Click or press Space for a thumka: a quick jerk', done: () => state.learn.thumka },
   { s: () => 'Fly your string across the rival\'s string', done: () => state.learn.pench > 0 },
   { s: () => 'The faster string cuts! Pull fast, or let it run', done: () => state.learn.pench > 4 },
@@ -758,7 +758,7 @@ const scenes = {
       });
       display(TITLE, W / 2, H * (wide ? 0.145 : 0.12), wide ? 136 : 104, YOU.second, YOU.main); label('Cross strings. The faster string cuts.', W / 2, H * (wide ? 0.145 : 0.12) + (wide ? 93 : 80), 31, INK);
       const touch = usedTouch || matchMedia('(pointer: coarse)').matches;
-      const rows = touch ? [[[], 'Pull down, hand over hand: khench. Faster flies faster'], [[], 'Push up, or flick up: it twirls away, dheel'], [[], 'Slide left or right: turn the nose'], [[], 'Tap: thumka, a quick jerk']]
+      const rows = touch ? [[[], 'Pull down, hand over hand: khench. Faster flies faster'], [[], 'Push up, or flick up: it drops away, dheel'], [[], 'Slide left or right: turn the nose'], [[], 'Tap: thumka, a quick jerk']]
         : [[['Drag'], 'Down pulls, up lets go, sideways turns'], [['W'], 'Pull, hand over hand (khench)'], [['S'], 'Let the line run (dheel)'], [['A', 'D'], 'Turn the nose'], [['Space'], 'Thumka, a quick jerk'], ...(V3.on ? [[['Right'], 'Hold the right button: look around']] : []), [['P', 'M'], 'Pause, mute']];
       const pw = Math.min(W - 40, 610), y = H * (wide ? 0.325 : 0.475), gap = Math.min(touch ? 44 : 43, (H - y - 168) / rows.length); // room below for the online button
       panel(W / 2 - pw / 2, y, pw, rows.length * gap + 22);

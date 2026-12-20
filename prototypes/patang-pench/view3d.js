@@ -25,9 +25,12 @@ window.V3 = (() => {
 
   // ---- From the flat rules to the bowl of sky -----------------------------------------------------------
   const soft = v => Math.sqrt(v * v + 16) - 4;
+  let menu = false; // the title, choosing and end screens keep their own, flatter sky: their kites are placed for it
   function bowl(x, y, o) { // out over the city first, then up and up: the belly of a real line
-    const X = (x - SIM.HOME) * WS, u = Math.max(0, y) * WS / 0.55;
-    return o.set(X, y * WS * 0.95, -23 * (1 - Math.exp(-u / 20)) - u * 0.16 - (X > 0 ? 0.55 : 0.12) * soft(X));
+    // Shaped so that strings that cross in the rules also cross as you see them: 96 times in 100, against 53 before.
+    const X = (x - SIM.HOME) * WS, u = Math.max(0, y) * WS / 0.55, e = 1 - Math.exp(-u / 9);
+    if (menu) return o.set(X, y * WS * 0.95, -23 * (1 - Math.exp(-u / 20)) - u * 0.16 - (X > 0 ? 0.55 : 0.12) * soft(X));
+    return o.set(X * (1 + 0.5 * e), y * WS * 0.95, -18 * e - u * 0.1 - (X > 0 ? 0.55 : 0.12) * soft(X) * (1 - e));
   }
 
   // ---- Baked meshes ---------------------------------------------------------------------------------------
@@ -355,7 +358,7 @@ window.V3 = (() => {
   }
   const sized = p => SIM.clamp(p.distanceTo(eye.position) * 0.1 * Math.tan(eye.fov * SIM.RAD / 2), 0.9, 5.4); // never too small to read
 
-  const farOff = k => SIM.clamp(Math.pow(50 / Math.max(20, Math.hypot(k.x - k.ax, k.y)), 0.85), 0.42, 1.45); // let it go and it gets small, pull it in and it fills the sky
+  const farOff = k => SIM.clamp(Math.pow(70 / Math.max(25, Math.hypot(k.x - k.ax, k.y, k.z)), 0.95), 0.36, 1.45); // let it go and it gets small, pull it in and it fills the sky
 
   // ---- Strings: a glassy thread that keeps its width on screen ----------------------------------------------------
   const res = { value: new T.Vector2(1280, 720) };
@@ -403,7 +406,7 @@ window.V3 = (() => {
     pluck(u, power, wide = 3) { const c = u * (WN - 1); for (let i = 1; i < WN - 1; i++) { const d = (i - c) / wide, g = power * Math.exp(-d * d); this.va[i] += g; this.vb[i] += g * 0.45; } }
     at(q, u) { const x = SIM.clamp(u, 0, 1) * (WN - 1), i = Math.min(WN - 2, Math.floor(x)); return q[i] + (q[i + 1] - q[i]) * (x - i); }
     step(dt, taut, hand, rough, buzz, hit, saw, push) { // hit: where along the string the other one lies, or -1
-      const n = Math.min(14, Math.max(1, Math.ceil(dt * 130))), h = dt / n, c = 20 + 82 * taut, k = c * c, d = Math.exp(-h * (1.7 + 3.6 * (1 - taut))), { a, b, va, vb } = this, H = hit < 0 ? -1 : SIM.clamp(Math.round(hit * (WN - 1)), 3, WN - 4), t = time.value;
+      const n = Math.min(14, Math.max(1, Math.ceil(dt * 130))), h = dt / n, c = 20 + 82 * taut, k = c * c, d = Math.exp(-h * (7 + 16 * (1 - taut))), { a, b, va, vb } = this, H = hit < 0 ? -1 : SIM.clamp(Math.round(hit * (WN - 1)), 3, WN - 4), t = time.value;
       for (let s = 0; s < n; s++) {
         a[0] += (hand - a[0]) * Math.min(1, h * 30);
         if (H > 0) { va[H] += (fx() - 0.5) * saw * 150 * h; vb[H] += ((push - b[H]) * 900 - vb[H] * 30) * h; a[H] *= 1 - 5 * h; }
@@ -413,15 +416,15 @@ window.V3 = (() => {
       }
     }
   }
-  const waves = [new Wave(), new Wave()], LIVELY = 0.3; // a tight string trembles, it does not wriggle
+  const waves = [new Wave(), new Wave()], LIVELY = 0.15; // a string answers your hands and the saw; the wind hardly moves it
   function along(pts, hit) { // how far up the string a point of the sky lies, 0 to 1
     let best = 1e9, u = 0; for (let i = 0; i < pts.length - 1; i++) { const p = pts[i], q = pts[i + 1], dx = q.x - p.x, dy = q.y - p.y, f = SIM.clamp(((hit.x - p.x) * dx + (hit.y - p.y) * dy) / (dx * dx + dy * dy || 1), 0, 1), d = Math.hypot(p.x + dx * f - hit.x, p.y + dy * f - hit.y); if (d < best) { best = d; u = (i + f) / (pts.length - 1); } } return u;
   }
   /** What just happened in the rules, as a shock in the string. */
   function event(e) {
     const w = waves[e.id], f = flyers[e.id], calm = CALM ? 0.25 : 1; if (e.type === 'pench') { for (const i of [0, 1]) { const k = state.R.kites[i], c = state.R.pench.crossings[0]; if (c) waves[i].pluck(along(k.pts, c), 16 * calm * (i ? -1 : 1), 2.5); } return; } if (!w) return;
-    if (e.type === 'thumka') { w.pluck(0.05, 46 * calm, 3.5); f.jerk = 1; } if (e.type === 'pull') { w.pluck(0.05, 20 * calm, 3); f.jerk = Math.max(f.jerk, 0.5); }
-    if (e.type === 'tug') w.pluck(0.93, -34 * e.power * calm, 4);
+    if (e.type === 'thumka') { w.pluck(0.05, 22 * calm, 6); f.jerk = 1; } if (e.type === 'pull') { w.pluck(0.05, 5 * calm, 8); f.jerk = Math.max(f.jerk, 0.5); }
+    if (e.type === 'tug') w.pluck(0.93, -9 * e.power * calm, 8);
   }
   const still = () => { for (const w of waves) w.still(); for (const k of kites) for (const t of k.tails) t.live = false; };
   const pool = Array.from({ length: 200 }, () => V());
@@ -431,10 +434,13 @@ window.V3 = (() => {
   const slack = [0, 1].map(() => ({ a: 0, v: 0 })); // how loose each string hangs, with a little spring: it sinks when line runs and snaps straight when pulled
   const droop = V();
   function stepSlack(i, dt) { const s = slack[i], k = state.R.kites[i], to = k.attached ? 1 - k.tension : 0, w = to > s.a ? 60 : 320; for (let n = 0; n < 3; n++) { const h = dt / 3; s.v += ((to - s.a) * w - s.v * 1.35 * Math.sqrt(w)) * h; s.a += s.v * h; } s.a = SIM.clamp(s.a, -0.15, 1.1); }
-  const chord0 = (i, u, o) => { const k = state.R.kites[i], b = k.bow, g = Math.hypot(k.x - k.ax, k.y) || 1, w = 4 * u * (1 - u) * (0.8 + 0.4 * u) * b * 0.45; return o.lerpVectors(flyers[i].hi, kites[i].knot, u).add(sd.set(k.y / g * w, -Math.abs(k.x - k.ax) / g * w - 0.5 * u * (1 - u), 0)); };
+  // The belly is bent as your eye sees it, not in metres: one even curve from hand to kite, however far off the kite is. Held it
+  // is almost straight, loose it hangs down and a little downwind. It never waves.
+  const e0 = V(), e2 = V();
   function chord(i, u, o) {
-    chord0(i, u, o); const q = slack[i].a, L = flyers[i].hi.distanceTo(kites[i].knot), t = time.value, h = 4 * u * (1 - u) * (0.2 + 0.85 * u); // one soft belly, a little fuller towards the kite
-    droop.set(Math.sin(u * 6.5 - t * 2.6 + i * 2) * 0.008, -0.022 - 0.006 * Math.sin(u * 9 - t * 3.4 + i), Math.sin(u * 5 - t * 2.1) * 0.01); return o.addScaledVector(droop, q * h * Math.min(L, 36));
+    const k = state.R.kites[i], R = state.R, lee = R.fair && i ? -1 : 1, q = slack[i].a, g = Math.hypot(k.x - k.ax, k.y) || 1, b = k.bow / g, hand = flyers[i].hi, knot = kites[i].knot;
+    e0.subVectors(hand, eye.position); e2.subVectors(knot, eye.position); const w0 = Math.max(0.3, e0.length()), w2 = Math.max(0.3, e2.length()), wide = Math.min(0.9, e0.divideScalar(w0).distanceTo(e2.divideScalar(w2)));
+    o.lerpVectors(hand, knot, u); return o.addScaledVector(droop.set(k.y / g * b + lee * 0.08 * q, -Math.abs(k.x - k.ax) / g * b - 0.004 - 0.1 * q, 0), wide * 4 * u * (1 - u) * w0 * w2 / (w0 + (w2 - w0) * u));
   }
   function meet(c, dt) { // where the two strings touch, between the two lines as you see them
     for (const i of [0, 1]) press[i] += ((c ? 1 : 0) - press[i]) * (c ? 1 - Math.exp(-dt * 16) : 1);
@@ -443,7 +449,7 @@ window.V3 = (() => {
   function strung(i, c) {
     const out = [reelTop(i, pool[0]), pool[1].copy(flyers[i].lo), pool[2].copy(flyers[i].hi)], wave = waves[i], n = 64, D = c ? V().copy(sawAt).sub(chord(i, uSaw[i], sp)).multiplyScalar(press[i]) : null;
     sn.subVectors(kites[i].knot, flyers[i].hi).cross(sp.subVectors(eye.position, flyers[i].hi)).normalize();
-    for (let j = 1; j <= n; j++) { const u = j / n, p = chord(i, u, pool[j + 2]); if (D) p.addScaledVector(D, u < uSaw[i] ? u / uSaw[i] : (1 - u) / (1 - uSaw[i])); p.addScaledVector(sn, wave.at(wave.a, u) * LIVELY * Math.min(1, u * 5)); out.push(p); }
+    for (let j = 1; j <= n; j++) { const u = (j / n) ** 1.8, p = chord(i, u, pool[j + 2]); if (D) p.addScaledVector(D, u < uSaw[i] ? u / uSaw[i] : (1 - u) / (1 - uSaw[i])); p.addScaledVector(sn, wave.at(wave.a, u) * LIVELY * Math.min(1, u * 5)); out.push(p); }
     return out;
   }
   function ropeTo(pts) { // what is left of a cut string: a smooth curve through the rule's points, in the bowl
@@ -571,9 +577,9 @@ window.V3 = (() => {
     const wide = W > H, ar = W / H, f = look.set ? 1 - Math.exp(-dt * 2.6) : 1, tt = time.value; look.lean += (lean - look.lean) * (look.set ? 1 - Math.exp(-dt * 1.7) : 1); const L = look.lean;
     eye.position.set((CALM ? 0 : Math.sin(tt * 0.7) * 0.02) + look.yaw * 0.12, 0.34 + (CALM ? 0 : Math.sin(tt * 1.1) * 0.012) + L * 0.06, 0.55 - L * 0.25);
     let y0 = 9, y1 = -9, p0 = 9, p1 = -9; for (const q of pts) { const [y, p] = angles(q, eye.position); y0 = Math.min(y0, y); y1 = Math.max(y1, y); p0 = Math.min(p0, p); p1 = Math.max(p1, p); }
-    const [my, mp] = angles(pts[0], eye.position); p0 = Math.min(p0 - 0.12, home ? (wide ? -0.13 : -0.1) : p0 - 0.16); p1 += 0.17; y0 -= wide ? 0.15 : 0.1; y1 += wide ? 0.2 : 0.14;
+    const [my, mp] = angles(pts[0], eye.position); p0 = Math.min(p0 - 0.12, home ? (wide ? -0.13 : -0.1) : p0 - 0.16); p1 += 0.17; look.top = look.set && home ? Math.max(p1, look.top + (p1 - look.top) * (1 - Math.exp(-dt * 0.35))) : p1; p1 = look.top; /* a kite that drops is seen to drop: the view follows it down late */ y0 -= wide ? 0.15 : 0.1; y1 += wide ? 0.2 : 0.14;
     const need = Math.max(Math.tan((p1 - p0) / 2), Math.tan(Math.min(1.2, (y1 - y0) / 2)) / ar), fov = SIM.clamp(2 * Math.atan(need) / SIM.RAD, wide ? lerp(52, 40, L) : 50, wide ? 72 : 80), vh = fov * SIM.RAD / 2, hh = Math.atan(Math.tan(vh) * ar);
-    const yaw = SIM.clamp((y0 + y1) / 2, my - hh * 0.68, my + hh * 0.68), pitch = SIM.clamp((p0 + p1) / 2, mp - vh * 0.54, home ? mp - vh * 0.3 : mp + vh * 0.1); // your kite flies above your hands, never behind them
+    const yaw = SIM.clamp((y0 + y1) / 2, my - hh * 0.68, my + hh * 0.68), pitch = SIM.clamp((p0 + p1) / 2, mp - vh * 0.54, home ? mp + vh * 0.05 : mp + vh * 0.1); // your kite flies above your hands, never behind them
     if (look.set) for (let n = 0; n < 3; n++) { const h = dt / 3; look.vy += ((yaw - look.yaw) * 13 - look.vy * 6.4) * h; look.vp += ((pitch - look.pitch) * 13 - look.vp * 6.4) * h; look.yaw += look.vy * h; look.pitch += look.vp * h; } else { look.yaw = yaw; look.pitch = pitch; look.vy = look.vp = 0; } // a head with weight
     if (!turn.held) { const q = Math.exp(-dt * 2.2); turn.x *= q; turn.y *= q; }
     look.bank += (SIM.clamp(look.vy * -0.09, -0.06, 0.06) * (CALM ? 0 : 1) - look.bank) * Math.min(1, dt * 4); look.fov += (fov - look.fov) * f * 0.8; look.set = true;
@@ -602,7 +608,7 @@ window.V3 = (() => {
   }
   const fake = [{ x: 0, y: 0, hd: 90 }, { x: 0, y: 0, hd: 90 }], pts = [];
   function draw3() {
-    const R = state.R, t = state.clock, pick = !!CHOOSE.shown, play = !pick && (scene === 'play' || scene === 'pause'), dt = SIM.clamp(t - last3, 0, 0.1); if (Math.abs(t - last3) > 1) look.set = false; last3 = t; time.value = t; frames++; air.value = play ? SIM.wind(R, SIM.HOME, 12) / 5.5 : 0.9 + 0.2 * Math.sin(t * 0.6);
+    const R = state.R, t = state.clock, pick = !!CHOOSE.shown, play = !pick && (scene === 'play' || scene === 'pause'), dt = SIM.clamp(t - last3, 0, 0.1); menu = !play; if (Math.abs(t - last3) > 1) look.set = false; last3 = t; time.value = t; frames++; air.value = play ? SIM.wind(R, SIM.HOME, 12) / 5.5 : 0.9 + 0.2 * Math.sin(t * 0.6);
     if (level !== lowWas) { lowWas = level; sun.castShadow = level < 2; fit3(); }
     daylight(); canvas3.style.display = 'block'; ctx.clearRect(-9, -9, W + 18, H + 18); blend = scene === 'play' ? Math.min(1, (state.half + ALPHA * state.rate) / 2) : 1;
     const won = !pick && scene === 'results', over = !pick && scene === 'over', c = play ? R.pench.crossings[0] : null, wide = W > H; pts.length = 0;
@@ -626,7 +632,7 @@ window.V3 = (() => {
       stepFlyer(i, live, out, play && k.attached ? k.pull * k.tension : 0.3, K.pos, play ? state.slide[i] * 1.6 : t * 2 * (i ? -1 : 1));
       const held = !play || k.attached, B = bridles[i]; B.m.visible = !K.gone && held && !(won && i) && !(over && !i); if (B.m.visible) B.set([a.set(0, 0.62, 0.02).applyMatrix4(K.g.matrixWorld), K.knot, b.set(0, -0.5, 0.02).applyMatrix4(K.g.matrixWorld)]);
       const wind = play ? SIM.wind(R, fake[i].x, fake[i].y) : 6; for (const q of K.tails) { q.m.visible = !K.gone; if (!K.gone) q.step(K.g, live, wind, t); }
-      if (live > 0) waves[i].step(live, play ? k.tension : 0.75, flyers[i].v * 0.055 * (CALM ? 0.3 : 1), (CALM ? 3 : 8) * (1.5 - (play ? k.tension : 0.6)) * air.value, play && !CALM ? SIM.clamp((k.strain - 45) / 55, 0, 1) : 0, c ? along(k.pts, c) : -1, CALM ? 0 : 1 + Math.min(4, k.slide * 0.3), c ? (i ? -0.5 : 0.5) : 0);
+      if (live > 0) waves[i].step(live, play ? k.tension : 0.75, flyers[i].v * 0.055 * (CALM ? 0.3 : 1), (CALM ? 0 : 1) * (1.5 - (play ? k.tension : 0.6)), play && !CALM ? SIM.clamp((k.strain - 45) / 55, 0, 1) : 0, c ? along(k.pts, c) : -1, CALM ? 0 : 1 + Math.min(4, k.slide * 0.3), c ? (i ? -0.5 : 0.5) : 0);
     }
     if (play) { for (const i of [0, 1]) stepSlack(i, live); meet(c, dt); } if (c) bite.position.copy(sawAt);
     for (const i of [0, 1]) { // strings

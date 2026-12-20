@@ -8,7 +8,7 @@
 'use strict';
 window.NET = (() => {
   const LIVE = 'wss://dkbivkprxb.execute-api.ap-south-1.amazonaws.com/live'; // the server's address: the stack's Address output. Empty: no online play
-  const RULES = 2; // raise it when sim.js or the messages change: only players with the same rules meet
+  const RULES = 3; // raise it when sim.js or the messages change: only players with the same rules meet
   const DELAY = 2, SEND = 0.1, GUESS = 45, MARK = 30; // ticks your own hand waits; s between messages; most ticks flown on a guess; ticks between the host's checks
   const REST = { reel: 0, steer: 0, thumka: false };
   const copy = o => { if (o === null || typeof o !== 'object') return o; if (Array.isArray(o)) return o.map(copy); const n = {}; for (const k in o) n[k] = copy(o[k]); return n; };

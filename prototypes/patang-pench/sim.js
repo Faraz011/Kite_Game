@@ -3,7 +3,8 @@
 // Date: 2026-12-19
 // The rules only: no drawing, sound, clock or input devices. One SIM.tick is 1/30 s and runs in
 // the order of design/gdd/simulation-core.md: wind, hand, string, flight, rope, pench, match.
-// Metres; x grows downwind (right), y is height above the rooftop line. Angles in degrees.
+// Metres; x is across the sky, to the right, y is height above the rooftop line, z is how far off the kite is, out over
+// the city, the way the wind mostly blows. The fight is what a flyer sees: x and y. Angles in degrees.
 'use strict';
 window.SIM = (() => {
   const T = new Proxy({}, { get: (_, k) => CONFIG[k].value });
@@ -79,7 +80,7 @@ window.SIM = (() => {
     const y = T.launch_line, pts = [];
     for (let i = 0; i < N; i++) pts.push({ x: ax, y: y * i / SEGS, px: ax, py: y * i / SEGS, vx: 0, vy: 0 });
     return {
-      id, kite, thread, gear: gear(kite, thread), ax, x: ax, y, px: ax, py: y, vx: 0, vy: 0, hd: 90, phd: 90, w: 0, easy: 0, steer: 0, bow: 0, bowV: 0, idle: 0,
+      id, kite, thread, gear: gear(kite, thread), ax, x: ax, y, z: 0, px: ax, py: y, pz: 0, vx: 0, vy: 0, vz: 0, hd: 90, phd: 90, w: 0, easy: 0, steer: 0, bow: 0, bowV: 0, idle: 0,
       burst: 0, thumkaCd: 0, thumkaWait: 0, zone: 'hold', pull: 0, reel: 0,
       line: T.launch_line, lineSpeed: 0, tension: 1, strain: 0, warned: false,
       health: 100, slide: 0, attached: true, free: 0, lost: false, loose: 0, twirl: 0, spin: 0, stroke: 0, heat: 0, dir: 0, fresh: 0, reelT: 0, payT: 0, pts,
@@ -97,6 +98,7 @@ window.SIM = (() => {
       loot: { rng: { s: (base ^ 0x77d1) | 0 }, next: T.loot_first, kite: null, n: 0 },
       debris: [], outcome: null, events: [],
     };
+    for (const k of R.kites) { const a = T.rest_angle * RAD; k.y = k.py = k.line * Math.sin(a); k.z = k.pz = k.line * Math.cos(a); lay(k); lay(k); } // already up, where the wind holds it
     schedule(R.wind, 0);
     return R;
   }
@@ -116,15 +118,17 @@ window.SIM = (() => {
       R.events.push({ type: 'thumka', id: k.id });
     }
   }
+  const reach = k => Math.hypot(k.x - k.ax, k.y, k.z); // from the hand to the kite
   // ---- Step 4: line, tension, strain --------------------------------------------------------
   function stringStep(R, k) {
     const rate = k.zone === 'hold' ? 0 : k.reel;
     const was = k.line;
-    const out = Math.hypot(k.x - k.ax, k.y);
+    const out = reach(k);
     // The kite draws line off the charkhi: it runs out only as fast as the kite takes it, plus a small belly.
-    const belly = out + (T.belly_min + T.belly_share * out) * (k.zone === 'dheel' ? Math.max(0.15, k.loose) : 1);
-    k.line = clamp(rate > 0 ? Math.min(was + rate * DT, Math.max(was, belly)) : was + rate * DT, LINE_MIN, LINE_MAX);
-    k.lineSpeed = (k.line - was) / DT;
+    const belly = out + (T.belly_min + T.belly_share * out) * (k.zone === 'dheel' ? Math.max(0.15, k.loose * T.belly_run) : 1);
+    // Pulled, most of the stroke goes into speed: the kite runs up the sky and the line comes in by a share of it.
+    k.line = clamp(rate > 0 ? Math.min(was + rate * DT, Math.max(was, belly)) : was + rate * T.pull_take * DT, LINE_MIN, LINE_MAX);
+    k.lineSpeed = rate < 0 && k.line < was ? rate : (k.line - was) / DT; // what the hands feel, and what saws
     // A kite coming back leaves thread loose: the flyer gathers it by hand. It does not saw, so it is not line speed.
     if (k.line > belly) k.line = Math.max(LINE_MIN, belly, k.line - T.gather_rate * DT);
     // Line fed out gently keeps some pull on the kite, so it flies on where it points. A free charkhi holds nothing:
@@ -153,12 +157,12 @@ window.SIM = (() => {
     if (k.lineSpeed > 0.1) k.reelT = Math.max(0, k.reelT - DT * 2);
   }
   // The lowest a kite flies: clear of the rooftops, and higher the further out it is, so the thread clears them too.
-  const lowest = k => Math.min(Math.max(T.fly_floor, Math.abs(k.x - k.ax) * Math.tan(T.low_angle * RAD)), k.line * 0.8);
+  const lowest = k => Math.min(Math.max(T.fly_floor, Math.abs(k.x - k.ax) * Math.tan(T.low_angle * RAD), k.z * T.low_far), k.line * 0.8);
   // ---- Step 5: flight -----------------------------------------------------------------------
   function flightStep(R, k) {
-    k.px = k.x; k.py = k.y; k.phd = k.hd;
+    k.px = k.x; k.py = k.y; k.pz = k.z; k.phd = k.hd;
     const w = air(R, k, k.x, k.y), lee = way(R, k);
-    let tx, ty;
+    let tx, ty, tz = 0;
     if (k.attached) {
       if (k.thumkaNow) { k.burst = 9; k.vx += T.thumka_snap * Math.cos(k.hd * RAD); k.vy += T.thumka_snap * Math.sin(k.hd * RAD); }
       const bursting = k.burst > 0;
@@ -177,13 +181,16 @@ window.SIM = (() => {
       else k.w += ((want - k.hd) * T.turn_snap * k.gear.turn * (1 - 0.4 * rest) - k.w * T.turn_damp * Math.sqrt(k.gear.turn)) * DT;
       k.hd += k.w * DT;
       // How fast the hand pulls is how fast the kite goes, the way its nose points.
-      const s = T.surge_speed * k.gear.speed * k.pull * grip + T.hold_glide * k.tension * (1 - k.pull) + T.twirl_loop * k.twirl + 1.7 * Math.max(0, k.reel) * k.tension + (bursting ? T.thumka_burst : 0);
-      tx = s * Math.cos(k.hd * RAD) + lee * T.drift_factor * w * (1 - 0.75 * k.pull); // a hard pull cuts through the wind
-      ty = s * Math.sin(k.hd * RAD) + T.lift_factor * w * k.tension - T.sink_speed;
-      if (k.pull === 0) { // not pulled: a loose kite goes away, out along its own line, a little downwind, until the line is taut
-        const d = Math.hypot(k.x - k.ax, k.y) || 1, c = T.wind_carry * Math.min(1.2, w / T.base_wind) * (1 - k.tension) * (k.line >= LINE_MAX ? 0 : 1);
-        tx += c * (0.06 * lee + 0.9 * (k.x - k.ax) / d); ty += c * 0.8 * k.y / d;
-      }
+      const s = T.surge_speed * k.gear.speed * k.pull * grip + T.hold_glide * k.tension * (1 - k.pull) + T.twirl_loop * k.twirl + (bursting ? T.thumka_burst : 0);
+      // It flies on the inside of a great ball, its line the radius: up is also back towards you, over your head.
+      const C = Math.cos(k.hd * RAD), N1 = Math.sin(k.hd * RAD), q = clamp(-(C * (k.x - k.ax) + N1 * k.y) / Math.max(k.z, 1), -3, 3) * k.tension, f = s / Math.hypot(1, q), push = T.drift_factor * w * (1 - 0.75 * k.pull);
+      tx = f * C + lee * T.wind_side * push; tz = f * q + push; // a hard pull cuts through the wind
+      // The lift is the string's doing: it holds the sheet up against the wind. Held, the wind carries the kite slowly up
+      // to its resting place, high and a little downwind. Fed line, it lies back and gives way. Let go, it has no lift
+      // at all: it drops, and the wind takes it away.
+      const feed = clamp(k.reel / T.dheel_rate, 0, 1) * k.tension;
+      ty = f * N1 + T.lift_factor * w * (k.tension - feed * T.feed_give) - T.sink_speed;
+      if (k.pull === 0) { const free = 1 - k.tension, c = T.wind_carry * w * Math.max(free, feed); tx += lee * T.wind_side * c; tz += c; ty -= T.dheel_sink * free; }
       const rock = T.buffet * k.gear.rough * (0.35 + 0.65 * rest) * w / T.base_wind, u = R.tick * DT * 1.4; // rough air rocks a loose kite most
       tx += rock * unrest(R, k.id * 2 + 1, u); ty += rock * 0.7 * unrest(R, k.id * 2 + 2, u + 0.5);
       const room = k.y - lowest(k); // air rising off the warm roofs: a dive flattens out, never lands
@@ -196,22 +203,22 @@ window.SIM = (() => {
       // A fast pull also bites sooner than a slow one. A loose sheet slips the same every way, so its twirl stays round.
       const mix = (a, b) => a + (b - a) * k.twirl, bite = T.surge_time * (1.5 - 0.9 * k.pull);
       const along = (dx * c + dy * n) * mix(ease(k.pull > 0 || bursting || dx * c + dy * n > 0 ? bite : T.glide_time), ease(T.loose_time)), across = (dy * c - dx * n) * mix(ease(T.side_time), ease(T.loose_time));
-      k.vx += along * c - across * n; k.vy += along * n + across * c;
+      k.vx += along * c - across * n; k.vy += along * n + across * c; k.vz += (tz - k.vz) * mix(ease(k.pull > 0 ? bite : T.side_time), ease(T.loose_time));
     } else { // a cut kite swings down like a leaf: side to side, quick through the middle, hanging at each end
       k.free += DT; const p = k.free * T.leaf_rate + k.id;
       k.w += (T.leaf_swing * 2.2 * Math.cos(p) + (k.id ? 30 : -30) - k.w) * 0.12; k.hd += k.w * DT;
       tx = lee * T.free_drift * w + T.leaf_swing * 0.07 * Math.cos(p); ty = -T.free_sink * (1 - 1.6 * Math.cos(2 * p));
-      k.vx += (tx - k.vx) * 0.12; k.vy += (ty - k.vy) * 0.12;
+      k.vx += (tx - k.vx) * 0.12; k.vy += (ty - k.vy) * 0.12; k.vz += (w - k.vz) * 0.12;
     }
-    k.x += k.vx * DT; k.y += k.vy * DT;
+    k.x += k.vx * DT; k.y += k.vy * DT; k.z = Math.max(0, k.z + k.vz * DT); if (!k.z && k.vz < 0) k.vz = 0;
     if (k.attached) {
-      const dx = k.x - k.ax, d = Math.hypot(dx, k.y);
+      const dx = k.x - k.ax, d = reach(k);
       k.easy = d < k.line - 0.4 ? k.easy + DT : k.easy;
       if (d > k.line) { // the line gives a little, then tugs back
-        const ux = dx / d, uy = k.y / d, over = Math.min(d - k.line, T.stretch), out = Math.max(0, k.vx * ux + k.vy * uy);
+        const ux = dx / d, uy = k.y / d, uz = k.z / d, over = Math.min(d - k.line, T.stretch), out = Math.max(0, k.vx * ux + k.vy * uy + k.vz * uz);
         if (k.easy > 0.12 && out > 1.5) R.events.push({ type: 'tug', id: k.id, power: clamp(out / 7, 0.2, 1) });
         k.easy = 0; const at = k.line + over * (1 - T.stretch_back), v = out * 0.75 + over * T.stretch_tug;
-        k.x = k.ax + ux * at; k.y = uy * at; k.vx -= v * ux; k.vy -= v * uy;
+        k.x = k.ax + ux * at; k.y = uy * at; k.z = uz * at; k.vx -= v * ux; k.vy -= v * uy; k.vz -= v * uz;
       }
       if (k.x < 0) { k.x = 0; k.vx = Math.max(0, k.vx); }
       if (k.x > SKY_W) { k.x = SKY_W; k.vx = Math.min(0, k.vx); }
@@ -241,7 +248,7 @@ window.SIM = (() => {
   // and can never kink or wriggle.
   function ropeStep(R, k) {
     const dx = k.x - k.ax, d = Math.hypot(dx, k.y) || 1, ux = dx / d, uy = k.y / d, lee = way(R, k); // the normal (uy, -ux) points down and downwind
-    const belly = Math.min(Math.sqrt(0.375 * d * Math.max(0, k.line - d)), T.bow_most * d) + T.bow_least * d;
+    const belly = Math.min(Math.sqrt(0.375 * d * Math.max(0, k.line - reach(k))), T.bow_most * d) + T.bow_least * d;
     const want = lee * belly * clamp(ux * lee + uy * 0.8 * air(R, k, (k.x + k.ax) / 2, k.y / 2) / T.base_wind, -1, 1) - (k.vx * uy - k.vy * ux) * T.bow_drag;
     k.bowV += ((want - k.bow) * T.bow_snap - k.bowV * T.bow_damp) * DT; k.bow += k.bowV * DT;
     const low = ux * lee > 0.05 ? 0.2 * k.y / (ux * lee) : 1e9; k.bow = lee * clamp(k.bow * lee, -0.2 * d, Math.min(0.2 * d, low)); // never down among the roofs
@@ -338,7 +345,7 @@ window.SIM = (() => {
       const q = list[clamp(i + (far ? 1 : -1), 0, list.length - 1)], dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 1, f = list.length > 1 ? i / (list.length - 1) : 0;
       const v = T.recoil * (far ? 1 - f : f), side = v * 0.5 * Math.sin(i * 0.75 + k.id);
       return { x: p.x, y: p.y, px: p.x - (dx / d * v - dy / d * side) * DT, py: p.y - (dy / d * v + dx / d * side) * DT };
-    }), seg = k.line / SEGS;
+    }), seg = 1.02 * k.pts.reduce((sum, p, i) => i ? sum + Math.hypot(p.x - k.pts[i - 1].x, p.y - k.pts[i - 1].y) : 0, 0) / SEGS; // its length as you see it, or it would lie in folds
     R.debris.push({ id: k.id, seg, pts: whip(k.pts.slice(0, cut + 1), false), pin: 'anchor' });
     R.debris.push({ id: k.id, seg, pts: whip(k.pts.slice(cut), true), pin: 'kite' });
   }
