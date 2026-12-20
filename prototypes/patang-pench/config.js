@@ -121,9 +121,36 @@ window.CONFIG = {
   bot_khench_1: { value: 0.35, min: 0, max: 1, step: 0.05 },      // chance it fights by pulling: round 1 lets line run,
   bot_khench_2: { value: 0.9, min: 0, max: 1, step: 0.05 },     //   round 2 pulls,
   bot_khench_3: { value: 0.7, min: 0, max: 1, step: 0.05 },      //   round 3 mixes both
+  // The kites and threads you choose (KITS below): what one point above or below 3 changes
+  kit_speed: { value: 0.05, min: 0, max: 0.15, step: 0.01 },     // of the speed of a pull
+  kit_turn: { value: 0.16, min: 0, max: 0.3, step: 0.01 },       // of how hard the nose turns
+  kit_steady: { value: 0.05, min: 0, max: 0.2, step: 0.01 },      // of the strain of a pull and the rocking in rough air, the other way
+  kit_pull: { value: 0.09, min: 0, max: 0.25, step: 0.01 },      // of the bite of string pulled in
+  kit_run: { value: 0.045, min: 0, max: 0.2, step: 0.005 },        // of the bite of string let out
+  kit_tough: { value: 0.06, min: 0, max: 0.25, step: 0.01 },     // of the sawing the string stands
   // The match (no design doc yet: guessed)
   wins_needed: { value: 2, min: 1, max: 5, step: 1 },
   anchor_gap: { value: 62, min: 15, max: 120, step: 5 },          // m between the two terraces
   volume: { value: 0.5, min: 0, max: 1, step: 0.05 },
   air_volume: { value: 1, min: 0, max: 2, step: 0.1 }, // the breeze and the paper flutter alone; 0 is still air
+};
+// What a player chooses before a match. Points run from 1 to 5, 3 is the middle, and every kite and every thread has 9,
+// so each is good at something and pays for it. Pictures: assets/source/kits.py and KITS in mesh3d.py.
+window.KITS = {
+  kites: {
+    chand: { name: 'Chand', say: 'The moon kite. No weak side, so it fits any plan.', speed: 3, turn: 3, steady: 3, size: 1, tail: 'fin', paper: ['#f7a400', '#3a2a86'] },
+    addha: { name: 'Addha', say: 'Half size. Turns in a blink, but shakes in a hard pull.', speed: 3, turn: 5, steady: 1, size: 0.84, tail: 'fin', paper: ['#e8435a', '#ffd166'] },
+    cheel: { name: 'Cheel', say: 'The eagle. Dives fastest of all and needs room to turn.', speed: 5, turn: 1, steady: 3, size: 1.06, tail: 'feathers', paper: ['#ff9a2e', '#5a2d82'] },
+    tukkal: { name: 'Tukkal', say: 'Heavy and calm. Pull as long as you like, it holds.', speed: 2, turn: 2, steady: 5, size: 1.08, tail: 'ribbons', paper: ['#f26a1b', '#1f2f7a'] },
+    aankh: { name: 'Aankh', say: 'The eye. Sits still and turns well, never in a hurry.', speed: 1, turn: 4, steady: 4, size: 1, tail: 'fin', paper: ['#ffd23c', '#d63a2f'] },
+    pari: { name: 'Pari', say: 'The fairy. Light and quick, hard on your string.', speed: 4, turn: 4, steady: 1, size: 0.96, tail: 'ribbons', paper: ['#ff9cba', '#7b3fa0'] },
+  },
+  threads: {
+    bareilly: { name: 'Bareilly', say: 'The classic. Cuts well whichever way it runs.', pull: 3, run: 3, tough: 3, color: '#ff6a1f' },
+    surti: { name: 'Surti', say: 'For khench. Bites hard when you pull.', pull: 5, run: 2, tough: 2, color: '#ff5fa8' },
+    chhe: { name: 'Chhe Taar', say: 'Six fine strands for dheel. Bites as it runs out.', pull: 2, run: 5, tough: 2, color: '#ffd21a' },
+    nau: { name: 'Nau Taar', say: 'Nine thick strands. Slow to cut and slow to break.', pull: 2, run: 2, tough: 5, color: '#8a3ffc' },
+  },
+  winds: { light: { name: 'Light', blow: 0.8 }, fresh: { name: 'Fresh', blow: 1 }, strong: { name: 'Strong', blow: 1.2 } }, // x base_wind, alone against the rivals
+  rivals: [['addha', 'chhe'], ['pari', 'bareilly'], ['tukkal', 'nau']], // what Chintu, Bunty and Ustad fly
 };

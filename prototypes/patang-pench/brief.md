@@ -20,6 +20,7 @@
 - After play: "it is live now , but we have to make more changes , like the hand movements are very expressive make them better and normal , and doing pench is very easy because kite is always moving in that direction , also the room in sky is very less , and make the bot kite and its move also good , it is very easy compettion"
 - After play: "first we want to build 1 vs 1 multiplayer competetion online completly"
 - After play: "make the ui of thee paly online 1v1 button , other forms , the section opens for naming team joinging good and based on design theme and also make the preloader for the game , it shows blue screen"
+- After play: "now first we have to make it like the whole game feel like we have add so that players can select kites and thread before every game and all other stuff use the relevant skills for the packs we had downloaded and make it"
 
 **Pitch:** Fly a fighter kite with your own two hands on a live string, and out-slide your rival's string until it snaps: Bo-kaata!
 
@@ -73,6 +74,7 @@ Three rivals, each with a habit: Chintu lets line run, Bunty pulls, Ustad mixes 
 - [x] Always landscape, also on a phone held upright
 - [x] Weight: momentum, line that stretches and tugs, rough air, a cut kite that swings down like a leaf, cut string that whips back
 - [x] Loose kites to catch: fresh manjha, a sharper string for 8 seconds
+- [x] Choose before every match, alone and online: six kites (speed, turning, calm) and four manjhas (khench, dheel, strength), each good at something and paying for it, tried live in the sky; alone also the sky and the wind; each rival flies a kite and thread of their own
 - [x] Start, pause, results with win streak and kites caught, and mute
 
 ## Keep
@@ -84,7 +86,7 @@ Three rivals, each with a habit: Chintu lets line run, Bunty pulls, Ustad mixes 
 - Anything except string play cutting a string
 
 ## Out of scope
-- Ragad, lapet, manjha loadouts: add it as a feature
+- Ragad, lapet: add it as a feature
 - Party online: more than two players
 
 ## Build order

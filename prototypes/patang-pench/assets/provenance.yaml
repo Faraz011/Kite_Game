@@ -135,3 +135,78 @@
   tool: "written for this game: models the people and your own hands"
   date: 2026-12-19
   ships: false
+- path: assets/sprites/aankh0.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model fighter_kite.py; rendered and packed by assets/source/kits.py"
+  date: 2026-12-20
+  ships: false
+- path: assets/sprites/aankh1.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model fighter_kite.py; rendered and packed by assets/source/kits.py"
+  date: 2026-12-20
+  ships: false
+- path: assets/sprites/addha0.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model fighter_kite.py; rendered and packed by assets/source/kits.py"
+  date: 2026-12-20
+  ships: false
+- path: assets/sprites/addha1.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model fighter_kite.py; rendered and packed by assets/source/kits.py"
+  date: 2026-12-20
+  ships: false
+- path: assets/sprites/chand0.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model fighter_kite.py; rendered and packed by assets/source/kits.py"
+  date: 2026-12-20
+  ships: false
+- path: assets/sprites/chand1.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model fighter_kite.py; rendered and packed by assets/source/kits.py"
+  date: 2026-12-20
+  ships: false
+- path: assets/sprites/cheel0.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model fighter_kite.py; rendered and packed by assets/source/kits.py"
+  date: 2026-12-20
+  ships: false
+- path: assets/sprites/cheel1.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model fighter_kite.py; rendered and packed by assets/source/kits.py"
+  date: 2026-12-20
+  ships: false
+- path: assets/sprites/pari0.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model fighter_kite.py; rendered and packed by assets/source/kits.py"
+  date: 2026-12-20
+  ships: false
+- path: assets/sprites/pari1.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model fighter_kite.py; rendered and packed by assets/source/kits.py"
+  date: 2026-12-20
+  ships: false
+- path: assets/sprites/spool_bareilly.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model charkhi.py; rendered and packed by assets/source/kits.py"
+  date: 2026-12-20
+  ships: false
+- path: assets/sprites/spool_chhe.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model charkhi.py; rendered and packed by assets/source/kits.py"
+  date: 2026-12-20
+  ships: false
+- path: assets/sprites/spool_nau.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model charkhi.py; rendered and packed by assets/source/kits.py"
+  date: 2026-12-20
+  ships: false
+- path: assets/sprites/spool_surti.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model charkhi.py; rendered and packed by assets/source/kits.py"
+  date: 2026-12-20
+  ships: false
+- path: assets/sprites/tukkal0.webp
+  origin: code
+  tool: "Blender 5.3.1, blender-sprites model fighter_kite.py; rendered and packed by assets/source/kits.py"
+  date: 2026-12-20
+  ships: false

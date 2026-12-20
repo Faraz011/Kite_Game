@@ -55,7 +55,7 @@ window.SIM = (() => {
     const a = hash(R.wind.seed, i), b = hash(R.wind.seed, i + 1);
     const drift = 1 + DRIFT_AMP * (a + (b - a) * smooth(u - i));
     const h = 1 + (HEIGHT_GAIN - 1) * clamp(y / SKY_H, 0, 1);
-    return Math.min(WIND_CAP, T.base_wind * drift * h * eventFactor(R.wind, x, t));
+    return Math.min(WIND_CAP, T.base_wind * R.breeze * drift * h * eventFactor(R.wind, x, t));
   }
 
   // Online (R.fair, net.js) each player has the wind at their own back, so neither side is better: kite 1 flies in the
@@ -68,22 +68,30 @@ window.SIM = (() => {
   const ease = t => 1 - Math.exp(-DT / Math.max(0.01, t)); // the share of a gap closed in one tick, for a lag of t seconds
 
   // ---- A round ------------------------------------------------------------------------------
-  function makeKite(id, ax) {
+  const PLAIN = ['chand', 'bareilly'];
+  // What the chosen kite and thread change: 1 in the middle, a share more or less for each point. Kept on the kite, as numbers.
+  function gear(kite, thread) {
+    const K = KITS.kites[kite], M = KITS.threads[thread], f = (points, share) => 1 + (points - 3) * share;
+    return { speed: f(K.speed, T.kit_speed), turn: f(K.turn, T.kit_turn), rough: f(6 - K.steady, T.kit_steady), pull: f(M.pull, T.kit_pull), run: f(M.run, T.kit_run), tough: f(M.tough, T.kit_tough) };
+  }
+  const known = kit => Array.isArray(kit) && Object.hasOwn(KITS.kites, kit[0]) && Object.hasOwn(KITS.threads, kit[1]) ? [kit[0], kit[1]] : PLAIN;
+  function makeKite(id, ax, [kite, thread]) {
     const y = T.launch_line, pts = [];
     for (let i = 0; i < N; i++) pts.push({ x: ax, y: y * i / SEGS, px: ax, py: y * i / SEGS, vx: 0, vy: 0 });
     return {
-      id, ax, x: ax, y, px: ax, py: y, vx: 0, vy: 0, hd: 90, phd: 90, w: 0, easy: 0, steer: 0, bow: 0, bowV: 0, idle: 0,
+      id, kite, thread, gear: gear(kite, thread), ax, x: ax, y, px: ax, py: y, vx: 0, vy: 0, hd: 90, phd: 90, w: 0, easy: 0, steer: 0, bow: 0, bowV: 0, idle: 0,
       burst: 0, thumkaCd: 0, thumkaWait: 0, zone: 'hold', pull: 0, reel: 0,
       line: T.launch_line, lineSpeed: 0, tension: 1, strain: 0, warned: false,
       health: 100, slide: 0, attached: true, free: 0, lost: false, loose: 0, twirl: 0, spin: 0, stroke: 0, heat: 0, dir: 0, fresh: 0, reelT: 0, payT: 0, pts,
     };
   }
-  function newRound(round, seed, fair = false) {
+  // kits: what each side flies, [kite, thread]. breeze: how hard it blows today, as a share of base_wind.
+  function newRound(round, seed, fair = false, kits = [], breeze = 1) {
     const base = Math.imul(seed, 7919) + round * 104729;
     const R = {
-      round, fair, tick: 0,
+      round, fair, breeze, tick: 0,
       wind: { seed: base | 0, rng: { s: (base ^ 0x51ab) | 0 }, next: 5, events: [] },
-      kites: [makeKite(0, HOME), makeKite(1, HOME + T.anchor_gap)],
+      kites: [makeKite(0, HOME, known(kits[0])), makeKite(1, HOME + T.anchor_gap, known(kits[1]))],
       pench: { on: false, gap: 99, crossings: [], crossedLast: false, dealt: [0, 0], loser: -1, upar: false, time: 0 },
       bot: { rng: { s: (base ^ 0x3c6e) | 0 }, q: [], reel: 0, steer: 0, rest: false, run: false, err: 0, errT: 0, lean: 0, tx: 0, ty: 0, mode: 'patrol', until: 0, near: 99, seen: 0, lost: 0, ph: hash(base, 5) * 3, tac: '', tacT: 0, limit: 85 },
       loot: { rng: { s: (base ^ 0x77d1) | 0 }, next: T.loot_first, kite: null, n: 0 },
@@ -124,7 +132,7 @@ window.SIM = (() => {
     const free = k.zone === 'dheel' ? clamp((k.reel / T.dheel_rate - 0.35) / 0.45, 0, 1) : 0;
     k.loose = k.loose < free ? Math.min(free, k.loose + DT / T.loosen_time) : Math.max(free, k.loose - DT / 0.1);
     k.tension = Math.min(clamp(1 - (k.line - out) / T.slack_band, 0, 1), 1 - k.loose);
-    let d = k.zone === 'khench' ? T.strain_rate * k.pull * k.tension * air(R, k, k.x, k.y) / T.base_wind
+    let d = k.zone === 'khench' ? T.strain_rate * k.gear.rough * k.pull * k.tension * air(R, k, k.x, k.y) / T.base_wind
       : k.zone === 'hold' ? -T.hold_recover : -T.dheel_recover;
     const most = R.pench.on ? CAP : Math.max(T.calm_strain, k.strain - DT * 10); // only a string that is being sawn snaps: pulling alone never loses a round
     k.strain = clamp(k.strain + d * DT + (k.thumkaNow ? T.thumka_strain : 0), 0, most);
@@ -158,7 +166,7 @@ window.SIM = (() => {
       if (bursting) k.burst--;
       // The nose turns to where the hand leans the string, with the weight of a real sail: quick, a touch past, then still.
       // A loose kite rocks about that direction, a taut one holds it.
-      const rest = 1 - k.tension, want = 90 - k.steer * T.steer_range + T.slack_rock * rest * unrest(R, k.id * 2 + 5, R.tick * DT * 1.1);
+      const rest = 1 - k.tension, want = 90 - k.steer * T.steer_range + T.slack_rock * k.gear.rough * rest * unrest(R, k.id * 2 + 5, R.tick * DT * 1.1);
       // Let the line run and the sheet goes flat, has no grip on the air, and twirls at one steady rate, the way it was
       // leaning. Take the string again and it stops by the shortest way, nose to the hand.
       const runs = k.zone === 'dheel' && k.loose > 0.6;
@@ -166,17 +174,17 @@ window.SIM = (() => {
       else if (k.spin) { const turns = 360 * Math.round((k.hd + k.w * 0.12 - want) / 360); k.hd -= turns; k.phd -= turns; k.spin = 0; }
       k.twirl = clamp(k.twirl + (runs ? DT / T.twirl_in : -DT / T.twirl_out), 0, 1);
       if (runs) k.w += (-k.spin * T.twirl_rate * k.twirl - k.w) * ease(0.12);
-      else k.w += ((want - k.hd) * T.turn_snap * (1 - 0.4 * rest) - k.w * T.turn_damp) * DT;
+      else k.w += ((want - k.hd) * T.turn_snap * k.gear.turn * (1 - 0.4 * rest) - k.w * T.turn_damp * Math.sqrt(k.gear.turn)) * DT;
       k.hd += k.w * DT;
       // How fast the hand pulls is how fast the kite goes, the way its nose points.
-      const s = T.surge_speed * k.pull * grip + T.hold_glide * k.tension * (1 - k.pull) + T.twirl_loop * k.twirl + 1.7 * Math.max(0, k.reel) * k.tension + (bursting ? T.thumka_burst : 0);
+      const s = T.surge_speed * k.gear.speed * k.pull * grip + T.hold_glide * k.tension * (1 - k.pull) + T.twirl_loop * k.twirl + 1.7 * Math.max(0, k.reel) * k.tension + (bursting ? T.thumka_burst : 0);
       tx = s * Math.cos(k.hd * RAD) + lee * T.drift_factor * w * (1 - 0.75 * k.pull); // a hard pull cuts through the wind
       ty = s * Math.sin(k.hd * RAD) + T.lift_factor * w * k.tension - T.sink_speed;
       if (k.pull === 0) { // not pulled: a loose kite goes away, out along its own line, a little downwind, until the line is taut
         const d = Math.hypot(k.x - k.ax, k.y) || 1, c = T.wind_carry * Math.min(1.2, w / T.base_wind) * (1 - k.tension) * (k.line >= LINE_MAX ? 0 : 1);
         tx += c * (0.06 * lee + 0.9 * (k.x - k.ax) / d); ty += c * 0.8 * k.y / d;
       }
-      const rock = T.buffet * (0.35 + 0.65 * rest) * w / T.base_wind, u = R.tick * DT * 1.4; // rough air rocks a loose kite most
+      const rock = T.buffet * k.gear.rough * (0.35 + 0.65 * rest) * w / T.base_wind, u = R.tick * DT * 1.4; // rough air rocks a loose kite most
       tx += rock * unrest(R, k.id * 2 + 1, u); ty += rock * 0.7 * unrest(R, k.id * 2 + 2, u + 0.5);
       const room = k.y - lowest(k); // air rising off the warm roofs: a dive flattens out, never lands
       if (room < T.floor_soft && ty < 0) ty *= clamp(room / T.floor_soft, 0, 1);
@@ -261,7 +269,7 @@ window.SIM = (() => {
     }
     return out;
   }
-  const slideOf = k => (Math.abs(k.lineSpeed) * (T.stroke_cold + (T.stroke_hot - T.stroke_cold) * k.heat) * (k.lineSpeed > 0 ? T.dheel_bite * (T.loose_bite + (1 - T.loose_bite) * k.tension) : 1)
+  const slideOf = k => (Math.abs(k.lineSpeed) * (T.stroke_cold + (T.stroke_hot - T.stroke_cold) * k.heat) * (k.lineSpeed > 0 ? k.gear.run * T.dheel_bite * (T.loose_bite + (1 - T.loose_bite) * k.tension) : k.gear.pull)
     + T.slide_drag * Math.hypot(k.vx, k.vy) * k.tension) * (k.fresh > 0 ? T.loot_bite : 1);
   // Strings fray as a round goes on, so a long round always comes to a cut.
   const fray = R => 1 + clamp((R.tick * DT - T.fray_after) / 30, 0, 1) * (T.fray_max - 1);
@@ -310,7 +318,7 @@ window.SIM = (() => {
     const win = edge > 0 ? a : b, lose = edge > 0 ? b : a;
     P.loser = lose.id; P.edge = Math.abs(edge); P.upar = win.y - lose.y >= T.upar_height;
     const dmg = T.damage_rate * fray(R) * P.edge * DT * (P.upar ? T.upar_bonus : 1)
-      * Math.min(P.crossings.length, T.crossings_max);
+      * Math.min(P.crossings.length, T.crossings_max) / lose.gear.tough;
     lose.health = Math.max(0, lose.health - dmg); P.dealt[win.id] += dmg;
     if (lose.health <= 0) lose.lost = lose.lost || 'cut';
   }
@@ -439,5 +447,5 @@ window.SIM = (() => {
       for (const p of d.pts) if (p.y < -2) p.y = -2;
     }
   }
-  return { tick, newRound, lay, over, wind, eventFactor, unrest, DT, HOME, SKY_W, SKY_H, LINE_MAX, CAP, N, clamp, RAD, diff, draw };
+  return { tick, newRound, known, lay, over, wind, eventFactor, unrest, DT, HOME, SKY_W, SKY_H, LINE_MAX, CAP, N, clamp, RAD, diff, draw };
 })();

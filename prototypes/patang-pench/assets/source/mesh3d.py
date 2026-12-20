@@ -181,7 +181,7 @@ def paper(name, params, size):
     im = bpy.data.images["paper"]
     path = os.path.join(bpy.app.tempdir, "paper.jpg")
     sc = bpy.context.scene
-    sc.render.image_settings.file_format = "JPEG"; sc.render.image_settings.quality = 88
+    sc.render.image_settings.file_format = "JPEG"; sc.render.image_settings.quality = 78
     sc.view_settings.view_transform = "Standard"
     im.save_render(path, scene=sc)
     tex = base64.b64encode(open(path, "rb").read()).decode()
@@ -191,11 +191,18 @@ def paper(name, params, size):
 
 
 K = {
-    "kite_you": ({"shape": "patang", "pattern": "moon", "colors": ["#f7a400", "#3a2a86", "#fff6e2"]}, 512),
-    "kite_rival": ({"shape": "tukkal", "pattern": "chevron", "colors": ["#0a8f8a", "#d81e78", "#fff6e2"]}, 512),
     "kite_a": ({"pattern": "band", "colors": ["#e8743b", "#fff6e2", "#2f7f86"]}, 256),
     "kite_b": ({"pattern": "quarters", "colors": ["#6a9a3a", "#ffd166", "#fff6e2"]}, 256),
     "kite_c": ({"pattern": "eye", "colors": ["#ef86a8", "#fff6e2", "#6b4fa0"]}, 256),
+}
+# The kites a player can choose (KITS in config.js): shape, pattern, your colours, the rival's colours.
+KITS = {
+    "chand": ("patang", "moon", ["#f7a400", "#3a2a86", "#fff6e2"], ["#0a8f8a", "#d81e78", "#fff6e2"]),
+    "addha": ("patang", "quarters", ["#e8435a", "#ffd166", "#fff6e2"], ["#0fa39b", "#d81e78", "#fff6e2"]),
+    "cheel": ("cheel", "wings", ["#5a2d82", "#ff9a2e", "#fff6e2"], ["#0b6f78", "#e0387f", "#fff6e2"]),
+    "tukkal": ("tukkal", "chevron", ["#f26a1b", "#1f2f7a", "#fff6e2"], ["#0a8f8a", "#d81e78", "#fff6e2"]),
+    "aankh": ("patang", "eye", ["#ffd23c", "#d63a2f", "#fff6e2"], ["#19a89c", "#c2186a", "#fff6e2"]),
+    "pari": ("pari", "fan", ["#ff9cba", "#7b3fa0", "#ffe9a8"], ["#12a79d", "#b81b6a", "#d8fff8"]),
 }
 JOBS = {j["name"]: j["params"] for j in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "jobs.json")))}
 out, t0 = {}, time.time()
@@ -203,6 +210,10 @@ want = lambda n: not ONLY or n in ONLY
 for n, (p, size) in K.items():
     if want(n):
         detail(0.7); out[n] = paper(n, p, size)
+for n, (shape, pattern, home, away) in KITS.items():
+    if want("k_" + n):
+        detail(0.7); p = {"shape": shape, "pattern": pattern}; out["k_" + n] = paper("k_" + n, {**p, "colors": home}, 512)
+        out["k_" + n]["tex2"] = paper("k_" + n, {**p, "colors": away}, 384)["tex"]
 for n, c in (("reel_you", "#3a2a86"), ("reel_rival", "#00625f")):
     if want(n):
         detail(0.8); _, root = model("charkhi", {"string": c}); out[n] = pack(n, [tris(root)], reach=0.4, ground=None, dark=0.45)

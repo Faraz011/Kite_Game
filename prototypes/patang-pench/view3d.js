@@ -7,7 +7,7 @@
 // Models: assets/meshes.js, baked from Blender. Surfaces and skies: assets/real.js, from CC0 photographs. The panels and words are still drawn on the 2D canvas on top.
 'use strict';
 window.V3 = (() => {
-  const off = { on: false, can: false, draw() {}, over() {}, fit() {}, burst() {}, hide() {}, event() {}, still() {} };
+  const off = { on: false, can: false, draw() {}, over() {}, fit() {}, burst() {}, hide() {}, event() {}, still() {}, wear() {} };
   if (!window.THREE || !window.MESH || !window.REAL || params.get('view') === '2d') return off;
   const T = THREE, canvas3 = document.createElement('canvas');
   let gl;
@@ -319,13 +319,27 @@ window.V3 = (() => {
     r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.2, 'rgba(255,255,255,.6)'); r.addColorStop(0.5, 'rgba(255,255,255,.15)'); r.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = r; x.fillRect(0, 0, 64, 64); return dot.t = new T.CanvasTexture(c);
   }
   const shineOf = (color, size) => { const s = new T.Sprite(new T.SpriteMaterial({ map: dot(), color, blending: T.AdditiveBlending, depthWrite: false, fog: false })); s.scale.setScalar(size); return s; };
-  const kites = ['kite_you', 'kite_rival'].map((n, i) => {
-    const m = MESH[n], map = paper(m), u = { uBow: { value: 0.2 }, uRip: { value: 0.3 }, uPh: { value: 0 } }, g = new T.Group();
-    const sail = new T.Mesh(sailGeometry(m, 10), flexing(new T.MeshStandardMaterial({ map, roughness: 0.55, side: T.DoubleSide, emissive: '#ffffff', emissiveMap: map, emissiveIntensity: 0.3 }), u, true));
-    const sticks = new T.Mesh(G[n], flexing(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }), u, false)); sail.frustumCulled = sticks.frustumCulled = false; g.add(sail, sticks);
-    const tails = i ? [new Tail('#d81e78', -0.14, m.foot + 0.06, 1.9, 0.035, 0.1), new Tail('#0a8f8a', 0.14, m.foot + 0.06, 1.9, 0.035, 0.1)] : [new Tail('#3a2a86', 0, m.foot + 0.06, 1.5, 0.05, 0.2), new Tail('#f7a400', 0.03, m.foot + 0.06, 2.3, 0.03, 0.055)];
+  // The six kites of KITS, each made when somebody first flies it: side 0 in your colours, 1 in the rival's.
+  const wardrobe = {}, outfit = (id, i) => { const m = MESH['k_' + id], w = wardrobe[id] ||= { sail: sailGeometry(m, 10), sticks: G['k_' + id], maps: [] }; w.maps[i] ||= paper(i ? { tex: m.tex2 } : m); return w; };
+  function tailsOf(id, i) {
+    const K = KITS.kites[id], [c, d] = i ? ['#0a8f8a', '#d81e78'] : K.paper, y = MESH['k_' + id].foot + 0.06;
+    return K.tail === 'ribbons' ? [new Tail(d, -0.14, y, 1.9, 0.035, 0.1), new Tail(c, 0.14, y, 1.9, 0.035, 0.1)] : K.tail === 'feathers' ? [-0.34, 0, 0.34].map((x, j) => new Tail(j === 1 ? d : c, x, y - (j === 1 ? 0.04 : 0.08), j === 1 ? 1.5 : 1.1, 0.05, 0.02)) : [new Tail(d, 0, y, 1.5, 0.05, 0.2), new Tail(c, 0.03, y, 2.3, 0.03, 0.055)];
+  }
+  /** Puts kite i in another paper, and its string in another dye. */
+  function wear(i, id, dye) {
+    const K = kites[i]; if (K.id !== id) {
+      const w = outfit(id, i), q = K.sail.material; K.id = id; K.size = KITS.kites[id].size; K.sail.geometry = w.sail; K.sticks.geometry = w.sticks; q.map = q.emissiveMap = w.maps[i];
+      for (const t of K.tails) { scene3.remove(t.m); t.g.dispose(); t.m.material.dispose(); } K.tails = tailsOf(id, i);
+    }
+    MANJHA[i] = dye; lines[i].u.uCol.value.set(dye); bridles[i].u.uCol.value.set(dye);
+  }
+  const kites = ['chand', 'tukkal'].map((id, i) => {
+    const { sail: shape, sticks: bones, maps } = outfit(id, i), map = maps[i], u = { uBow: { value: 0.2 }, uRip: { value: 0.3 }, uPh: { value: 0 } }, g = new T.Group();
+    const sail = new T.Mesh(shape, flexing(new T.MeshStandardMaterial({ map, roughness: 0.55, side: T.DoubleSide, emissive: '#ffffff', emissiveMap: map, emissiveIntensity: 0.3 }), u, true));
+    const sticks = new T.Mesh(bones, flexing(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }), u, false)); sail.frustumCulled = sticks.frustumCulled = false; g.add(sail, sticks);
+    const tails = tailsOf(id, i);
     const halo = shineOf(i ? '#4fe0d8' : '#ffc050', 6); g.add(halo); scene3.add(g);
-    return { g, sail, u, halo, tails, pos: V(), knot: V(), gone: false };
+    return { id, size: KITS.kites[id].size, g, sail, sticks, u, halo, tails, pos: V(), knot: V(), gone: false };
   });
   const a = V(), b = V(), n1 = V(), f1 = V(), r1 = V(), cam1 = V(), M4 = new T.Matrix4();
   // The sail faces one way, between you and its flyer's hand, and the nose turns round that line like a wheel on an axle,
@@ -564,8 +578,9 @@ window.V3 = (() => {
     if (!turn.held) { const q = Math.exp(-dt * 2.2); turn.x *= q; turn.y *= q; }
     look.bank += (SIM.clamp(look.vy * -0.09, -0.06, 0.06) * (CALM ? 0 : 1) - look.bank) * Math.min(1, dt * 4); look.fov += (fov - look.fov) * f * 0.8; look.set = true;
     const sh = CALM ? 0 : shake * 0.018, kx = CALM ? 0 : kick.x, ky = CALM ? 0 : kick.y; if (sh > 0) { eye.position.x += (fx() - 0.5) * sh; eye.position.y += (fx() - 0.5) * sh; }
-    eye.rotation.order = 'YXZ'; eye.rotation.set(SIM.clamp(look.pitch + turn.y, -1.2, 1.45) - ky * 0.0012, -look.yaw - turn.x - kx * 0.0012, look.bank - kx * 0.0006); eye.fov = look.fov; eye.aspect = ar; eye.updateProjectionMatrix(); eye.updateMatrixWorld();
+    eye.rotation.order = 'YXZ'; eye.rotation.set(SIM.clamp(look.pitch + turn.y, -1.2, 1.45) - ky * 0.0012, -look.yaw - turn.x - kx * 0.0012, look.bank - kx * 0.0006); eye.fov = look.fov; eye.aspect = ar; aside += ((CHOOSE.shown ? 0.29 : 0) - aside) * (CHOOSE.shown && !CALM ? f : 1); if (aside > 0.001) eye.setViewOffset(W, H, W * aside, 0, W, H); else eye.clearViewOffset(); eye.updateProjectionMatrix(); eye.updateMatrixWorld();
   }
+  let aside = 0; // while you choose, the view slides over so the kite is beside the panel
   const P3 = V();
   function toScreen(p) { // also right for what is behind you: it lands off the nearest edge
     P3.copy(p).applyMatrix4(eye.matrixWorldInverse); const back = P3.z > -0.1; P3.applyMatrix4(eye.projectionMatrix); let x = P3.x, y = P3.y;
@@ -587,14 +602,15 @@ window.V3 = (() => {
   }
   const fake = [{ x: 0, y: 0, hd: 90 }, { x: 0, y: 0, hd: 90 }], pts = [];
   function draw3() {
-    const R = state.R, t = state.clock, play = scene === 'play' || scene === 'pause', dt = SIM.clamp(t - last3, 0, 0.1); if (Math.abs(t - last3) > 1) look.set = false; last3 = t; time.value = t; frames++; air.value = play ? SIM.wind(R, SIM.HOME, 12) / 5.5 : 0.9 + 0.2 * Math.sin(t * 0.6);
+    const R = state.R, t = state.clock, pick = !!CHOOSE.shown, play = !pick && (scene === 'play' || scene === 'pause'), dt = SIM.clamp(t - last3, 0, 0.1); if (Math.abs(t - last3) > 1) look.set = false; last3 = t; time.value = t; frames++; air.value = play ? SIM.wind(R, SIM.HOME, 12) / 5.5 : 0.9 + 0.2 * Math.sin(t * 0.6);
     if (level !== lowWas) { lowWas = level; sun.castShadow = level < 2; fit3(); }
     daylight(); canvas3.style.display = 'block'; ctx.clearRect(-9, -9, W + 18, H + 18); blend = scene === 'play' ? Math.min(1, (state.half + ALPHA * state.rate) / 2) : 1;
-    const won = scene === 'results', over = scene === 'over', c = play ? R.pench.crossings[0] : null, wide = W > H; pts.length = 0;
+    const won = !pick && scene === 'results', over = !pick && scene === 'over', c = play ? R.pench.crossings[0] : null, wide = W > H; pts.length = 0;
     for (const i of [0, 1]) { // where each kite is
       const k = R.kites[i], K = kites[i], s = cloth[i], F = fake[i]; K.gone = false;
       if (play) { F.x = lerp(k.px, k.x, blend); F.y = lerp(k.py, k.y, blend); F.hd = lerp(k.phd, k.hd, blend); K.gone = !k.attached && k.free > 5; }
       else if (won || over) { const w = (i === 0) === won; F.x = SIM.HOME + ((w ? (wide ? 36 : 62) : (wide ? 112 : 96)) - 70 + Math.sin(t * 0.9) * (w ? 9 : 4)) * 0.55 / WS; F.y = (w ? (wide ? 38 : 66) + Math.sin(t * 1.8) * 6 : (wide ? 22 : 30)) * 0.55 / WS; F.hd = w ? 90 + Math.cos(t * 0.9) * -55 : -60 + Math.sin(t * 1.3) * 25; }
+      else if (pick) { K.gone = i === 1; F.x = SIM.HOME + (14 + Math.sin(t * 0.8) * 3) * 0.55 / WS; F.y = (34 + Math.sin(t * 1.3) * 2) * 0.55 / WS; F.hd = 90 + Math.sin(t * 0.8 + 1.4) * -20; }
       else { F.x = SIM.HOME + ((i ? (wide ? 126 : 104) : (wide ? 33 : 62)) - 70 + Math.sin(t * 0.8 + i * 2) * 5) * 0.55 / WS; F.y = ((wide ? 31 - i * 3 : 62) + Math.sin(t * 1.3 + i) * 4) * 0.55 / WS; F.hd = 90 + Math.sin(t * 0.8 + i * 2 + 1.4) * -24; }
       bowl(F.x, F.y, K.pos); K.g.visible = !K.gone; pts.push(K.pos);
       K.u.uBow.value = s.bow * 0.6; K.u.uRip.value = s.rip; K.u.uPh.value = s.ph; K.halo.material.opacity = mood === 'night' ? 0.16 : 0;
@@ -606,7 +622,7 @@ window.V3 = (() => {
     const slow = dt * (play ? Math.max(0.1, state.rate) : 1), live = scene === 'pause' ? 0 : slow;
     for (const i of [0, 1]) {
       const k = R.kites[i], K = kites[i], C = cloth[i], out = play ? (k.attached ? k.lineSpeed : 0) : Math.sin(t * 0.8 + i * 2) * 4;
-      pose(K.g, fake[i].x, fake[i].y, fake[i].hd, sized(K.pos) * (won || over ? 1.5 : play ? farOff(k) : 1), SIM.clamp(C.roll * 0.6, -0.4, 0.4), SIM.clamp(C.pitch * 0.7, -0.28, 0.45), flyers[i].hi, C.lx, C.ly); K.knot.set(0, 0.14, 0.5).applyMatrix4(K.g.matrixWorld);
+      pose(K.g, fake[i].x, fake[i].y, fake[i].hd, sized(K.pos) * K.size * (pick ? 2.5 : won || over ? 1.5 : play ? farOff(k) : 1), SIM.clamp(C.roll * 0.6, -0.4, 0.4), SIM.clamp(C.pitch * 0.7, -0.28, 0.45), flyers[i].hi, C.lx, C.ly); K.knot.set(0, 0.14, 0.5).applyMatrix4(K.g.matrixWorld);
       stepFlyer(i, live, out, play && k.attached ? k.pull * k.tension : 0.3, K.pos, play ? state.slide[i] * 1.6 : t * 2 * (i ? -1 : 1));
       const held = !play || k.attached, B = bridles[i]; B.m.visible = !K.gone && held && !(won && i) && !(over && !i); if (B.m.visible) B.set([a.set(0, 0.62, 0.02).applyMatrix4(K.g.matrixWorld), K.knot, b.set(0, -0.5, 0.02).applyMatrix4(K.g.matrixWorld)]);
       const wind = play ? SIM.wind(R, fake[i].x, fake[i].y) : 6; for (const q of K.tails) { q.m.visible = !K.gone; if (!K.gone) q.step(K.g, live, wind, t); }
@@ -614,7 +630,7 @@ window.V3 = (() => {
     }
     if (play) { for (const i of [0, 1]) stepSlack(i, live); meet(c, dt); } if (c) bite.position.copy(sawAt);
     for (const i of [0, 1]) { // strings
-      const k = R.kites[i], L = lines[i], u = L.u; trails[i].m.visible = false; if ((play && !k.attached) || (won && i) || (over && !i)) { L.m.visible = false; continue; }
+      const k = R.kites[i], L = lines[i], u = L.u; trails[i].m.visible = false; if ((play && !k.attached) || ((won || pick) && i) || (over && !i)) { L.m.visible = false; continue; }
       if (play) {
         L.set(strung(i, c)); u.uRed.value = SIM.clamp((k.strain - 40) / 40, 0, 1); u.uHot.value = c ? k.heat : 0; u.uFresh.value = k.fresh; u.uRun.value = state.slide[i] * 0.4; u.uPx.value = wide ? 1.9 : 1.8;
         const q = cloth[i].trail; if (q.length > 2 && !LOW) trails[i].set(q.map((p, j) => bowl(p.x, p.y, pool[j])));
@@ -665,5 +681,5 @@ window.V3 = (() => {
     drawShouts(); if (R.outcome && state.cutT < 0.14 && !CALM) { ctx.fillStyle = `rgba(255,255,255,${0.55 * (1 - state.cutT / 0.14)})`; ctx.fillRect(0, 0, W, H); }
   }
   fit3();
-  return { on: true, can: true, chip, get level() { return level; }, set level(v) { level = Math.min(3, v); }, get busy() { return busy; }, draw: draw3, over, fit: fit3, burst, event, still, waves, flyers, spot, toScreen, eye, gl, kites, look, turn, sun, hemi, domeU, palms, HANDS, GRASP, hands: palms, DAY, scene3, get composer() { return composer; }, hide() { canvas3.style.display = 'none'; } };
+  return { on: true, can: true, chip, get level() { return level; }, set level(v) { level = Math.min(3, v); }, get busy() { return busy; }, draw: draw3, over, wear, fit: fit3, burst, event, still, waves, flyers, spot, toScreen, eye, gl, kites, look, turn, sun, hemi, domeU, palms, HANDS, GRASP, hands: palms, DAY, scene3, get composer() { return composer; }, hide() { canvas3.style.display = 'none'; } };
 })();
