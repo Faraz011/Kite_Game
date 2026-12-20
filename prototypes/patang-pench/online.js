@@ -2,7 +2,7 @@
 // The online match as the player meets it: the menu, the friend link, the rounds and the rematch. net.js keeps the two skies the same.
 'use strict';
 window.ONLINE = (() => {
-  let line = null, duel = null, foe = '', gone = '', asked = 0, shown = '', sure = false, looked = 0, wide = false, linked = false;
+  let line = null, duel = null, foe = '', gone = '', asked = 0, shown = '', sure = false, looked = 0, wide = false, linked = false, told = 0; // told: the last match reported as finished
   const NAME = 'patang-pench-name', LOST = 12; // s of silence before the other player counts as gone
   // The look: dark glass over the sky, paper strips with kite-pointed ends for buttons, and the game's own two kites.
   const css = document.createElement('style'); css.textContent = `
@@ -104,7 +104,7 @@ window.ONLINE = (() => {
     else if (m.t === 'none') menu('That code is not waiting any more. Ask your friend for a new one.');
     else if (m.t === 'busy') menu('The server is busy. Try again in a moment.');
     else if (m.t === 'start') {
-      foe = m.n; gone = ''; duel = new NET.Duel(m.host, line.send); duel.kit = [PICK.kite, PICK.thread]; duel.onSticker = i => STICKERS.got(i); if (m.host) duel.match = 1; // the host opens it when the first message says what the other flies
+      foe = m.n; gone = ''; told = 0; duel = new NET.Duel(m.host, line.send); duel.kit = [PICK.kite, PICK.thread]; duel.onSticker = i => STICKERS.got(i); if (m.host) duel.match = 1; // the host opens it when the first message says what the other flies
       wait('Opponent found', `You fly against ${foe}.`, versus(foe));
     } else if (m.t === 'm' && duel && !gone) { if (duel.hear(m.d) === 'round') begin(duel.newMatch); else if (duel.host && !duel.g && duel.met) open(1, true); }
     else if (m.t === 'left') left();
@@ -113,7 +113,7 @@ window.ONLINE = (() => {
   const decided = () => scene === 'over' || scene === 'results';
   function left() { // the other player went away
     if (!duel || gone) return; gone = `${foe} left`; if (shown) close(); if (CHOOSE.shown) CHOOSE.close(), dress(); if (decided() || !state.online) { if (!state.online) { quit(); menu('Your opponent left before the match began.'); } return; }
-    letGo(); state.last = gone; won(); scene = 'results'; setMood('night'); resetLook();
+    line?.tell('left'); letGo(); state.last = gone; won(); scene = 'results'; setMood('night'); resetLook();
   }
   function won() { state.save.online = (state.save.online || 0) + 1; keep(); }
   // Host: the next round, or a new match.
@@ -148,7 +148,8 @@ window.ONLINE = (() => {
       if (shown === 'looking' && looked < 20 && (looked += dt) >= 20) box.querySelector('p').textContent = 'Nobody else is looking right now. Keep waiting, or cancel and send a friend a code.';
       if (!duel) return; duel.pump(dt); if (gone) return;
       if (duel.quiet > LOST) return left();
-      if (decided() && duel.host && duel.peerDone && duel.want > duel.match && duel.theirs > duel.match && !CHOOSE.shown) { duel.match++; open(1, true); }
+      if (decided() && duel.host && told !== duel.match) { told = duel.match; line?.tell('end'); }
+      if (decided() && duel.host && duel.peerDone && duel.want > duel.match && duel.theirs > duel.match && !CHOOSE.shown) { duel.match++; line?.tell('again'); open(1, true); }
     },
     start() { const c = (params.get('join') || '').toUpperCase(); if (/^[A-Z]{4}$/.test(c) && NET.ready) { history.replaceState(null, '', location.pathname); linked = true; menu('', c); } },
   };

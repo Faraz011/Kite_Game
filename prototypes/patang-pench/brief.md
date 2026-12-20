@@ -26,6 +26,8 @@
 - After play: "add something like the emojis sending feature for one v one , adn they should be relevant to design and some other things"
 - After play: "the offline has the full screen version on phone add it for online also"
 - After play: "like just play ka option phir menu aye, uske bad modes and kites choice and game ke shuru me game rules aye with "i understand" button can we do these changes these can be changed if you have better flow"
+- After play: "match counter and monitoring only build this for now , and start the match counter with 1000 not zero"
+- After play: "not dont show that match number an the monitoring and obsevability dashboard also only seen by me"
 
 **Pitch:** Fly a fighter kite with your own two hands on a live string, and out-slide your rival's string until it snaps: Bo-kaata!
 
@@ -81,6 +83,7 @@ Three rivals, each with a habit: Chintu lets line run, Bunty pulls, Ustad mixes 
 - [x] Loose kites to catch: fresh manjha, a sharper string for 8 seconds
 - [x] Choose before every match, alone and online: six kites (speed, turning, calm) and four manjhas (khench, dheel, strength), each good at something and paying for it, tried live in the sky; alone also the sky and the wind; each rival flies a kite and thread of their own
 - [x] The way in: Play, then the menu (Solo, Online 1 vs 1, How to play), then kite and manjha, then the rules with "I understand", once on each device and any time from the menu; Back goes one step back
+- [x] Monitoring for the owner only: a CloudWatch dashboard in their AWS account counts online matches (started, finished, left, by kind) next to messages, speed and errors; each match has a number from 1001 in the log, and nothing of it shows in the game
 - [x] Pause with a way back to the menu, results with win streak and kites caught, and mute
 
 ## Keep
@@ -90,6 +93,7 @@ Three rivals, each with a habit: Chintu lets line run, Bunty pulls, Ustad mixes 
 ## Avoid
 - A single winning strategy
 - Anything except string play cutting a string
+- Match numbers or monitoring where players can see them
 
 ## Out of scope
 - Ragad, lapet: add it as a feature

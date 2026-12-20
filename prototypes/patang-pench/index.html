@@ -142,7 +142,7 @@ function fit() { // fills the window at any size and pixel ratio
   ctx.setTransform(r, 0, 0, r, 0, 0); ctx.imageSmoothingEnabled = !PIXEL; ctx.imageSmoothingQuality = 'high';
   if (window.V3) V3.fit();
 }
-addEventListener('resize', () => { fit(); drawFrame(); }); fit(); // redrawn at once, so turning a phone never flashes
+addEventListener('resize', () => { fit(); if (LOAD.begun) drawFrame(); }); fit(); // redrawn at once, so turning a phone never flashes; while it loads there is nothing to draw yet
 function clear(c) { ctx.fillStyle = c; ctx.fillRect(0, 0, W, H); }
 // In the realistic 3D view the words are plain white on dark glass; the flat picture keeps its paper look.
 const slim = () => !!(window.V3 && V3.on), GLASS = 'rgba(12,17,28,.5)', LIGHT = { '#2a1c33': '#ffffff', '#d4101c': '#ff8474', '#c2410c': '#ffb65c' };
