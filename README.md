@@ -44,25 +44,16 @@ Two strings saw against each other, and **the faster string cuts**. You can pull
 The game is hosted on AWS Amplify. Online play runs on API Gateway, Lambda and DynamoDB, with CloudWatch watching it. The whole match server is one CloudFormation template: [`online/template.yaml`](prototypes/patang-pench/online/template.yaml).
 
 ```mermaid
-flowchart LR
-  subgraph Players
-    A[Player 1<br/>browser]
-    B[Player 2<br/>browser]
+flowchart TB
+  GH["GitHub, main branch"] -->|push| AMP["AWS Amplify Hosting"]
+  AMP -->|game files over HTTPS| P["Two players, each in a browser"]
+  P <-->|WebSocket| API
+  subgraph Stack["Match server: one CloudFormation stack"]
+    API["API Gateway, WebSocket API"] <-->|moves in, moves out| FN["AWS Lambda, Node.js 22"]
+    FN <-->|pair and look up| DB[("DynamoDB")]
+    FN -->|one line for each event| LOG["CloudWatch Logs"]
+    LOG -->|metric filters| DASH["CloudWatch dashboard"]
   end
-  GH[GitHub<br/>main branch] -->|push| AMP[AWS Amplify Hosting]
-  AMP -->|game files, HTTPS| A
-  AMP -->|game files, HTTPS| B
-  A <-->|WebSocket| API[API Gateway<br/>WebSocket API]
-  B <-->|WebSocket| API
-  API -->|each message| FN[AWS Lambda<br/>Node.js 22]
-  FN -->|reply to a player| API
-  FN <-->|pair, look up, clean up| DB[(DynamoDB<br/>on demand, TTL)]
-  FN -->|one line a match| LOG[CloudWatch Logs]
-  LOG -->|metric filters| DASH[CloudWatch<br/>dashboard and alarm]
-  CF[CloudFormation] -.->|creates| API
-  CF -.-> FN
-  CF -.-> DB
-  CF -.-> DASH
 ```
 
 | Service | What it does here | Why it fits |
