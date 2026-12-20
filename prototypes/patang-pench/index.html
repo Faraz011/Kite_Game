@@ -190,7 +190,7 @@ addEventListener('pointerdown', e => {
   if (e.button > 0) return;
   if (STICKERS.touch(p)) return;
   if (scene === 'play' || scene === 'pause') for (const i of ICONS()) if (Math.hypot(p.x - i.x, p.y - i.y) < 34) { hit.add(i.code); return; }
-  if (scene !== 'play') { hit.add('Tap'); if (usedTouch && scene === 'title') widen(); return; }
+  if (scene !== 'play') { hit.add('Tap'); if (usedTouch && scene === 'title') addEventListener('pointerup', widen, { capture: true, once: true }); return; } // a browser gives the full screen when the finger lifts, not when it lands
   const busy = [...grips.values()].map(g => g.i); if (busy.length > 1) return;
   const i = busy.length ? 1 - busy[0] : p.x < W * 0.3 ? 1 : p.x > W * 0.7 ? 0 : 1 - lastPalm; lastPalm = i;
   grips.set(e.pointerId, { i, x: p.x, y: p.y, x0: p.x, y0: p.y, ly: p.y, top: p.y, sx: p.x - MINE.steer * tune.steer_reach * H, t: e.timeStamp, up: 0, pt: e.timeStamp, py: p.y });
