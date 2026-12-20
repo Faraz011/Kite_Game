@@ -182,9 +182,10 @@ async function widen() { // a phone gives the game the whole screen, on its side
   if (document.fullscreenElement || !document.documentElement.requestFullscreen) return;
   try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape'); } catch { /* the turned picture does it instead */ }
 }
+addEventListener('pointerdown', e => { usedTouch = e.pointerType === 'touch'; }, true); // also for the buttons and panels, which keep their touches to themselves
 addEventListener('pointerdown', e => {
   startAudio();
-  usedTouch = e.pointerType === 'touch'; const p = at(e);
+  const p = at(e);
   if (e.button === 2 && V3.on && scene === 'play') { grips.set(e.pointerId, { look: true, lx: p.x, ly: p.y }); V3.turn.held = true; return; } // the right mouse button only looks
   if (e.button > 0) return;
   if (STICKERS.touch(p)) return;
