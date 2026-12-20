@@ -45,7 +45,7 @@ window.LOAD = (() => {
   const box = document.getElementById('load'), q = s => box.querySelector(s), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (/[?&](manual=1|render=cheap)/.test(location.search)) { box.remove(); return {}; } // a check reads the game at once
   // What has to arrive, by weight in KB; START is the game getting its sky, city and letters ready.
-  const PARTS = { 'art.js': 930, 'three.js': 180, 'meshes.js': 2050, 'real.js': 1136, 'view3d.js': 28, 'choose.js': 6, 'online.js': 10 }, START = 420, LINE = 220;
+  const PARTS = { 'art.js': 930, 'three.js': 180, 'meshes.js': 2050, 'real.js': 1136, 'view3d.js': 28, 'choose.js': 6, 'online.js': 10, 'stickers.js': 3 }, START = 420, LINE = 220;
   const ALL = START + Object.values(PARTS).reduce((a, b) => a + b, 0), here = new Set(), me = { up: true, begun: 0 };
   const got = url => { const n = String(url).split('?')[0].split('/').pop(); if (PARTS[n]) here.add(n); };
   addEventListener('load', e => { if (e.target.src) got(e.target.src); }, true);
@@ -187,6 +187,7 @@ addEventListener('pointerdown', e => {
   usedTouch = e.pointerType === 'touch'; const p = at(e);
   if (e.button === 2 && V3.on && scene === 'play') { grips.set(e.pointerId, { look: true, lx: p.x, ly: p.y }); V3.turn.held = true; return; } // the right mouse button only looks
   if (e.button > 0) return;
+  if (STICKERS.touch(p)) return;
   if (scene === 'play' || scene === 'pause') for (const i of ICONS()) if (Math.hypot(p.x - i.x, p.y - i.y) < 34) { hit.add(i.code); return; }
   if (scene !== 'play') { hit.add('Tap'); if (usedTouch && scene === 'title') widen(); return; }
   const busy = [...grips.values()].map(g => g.i); if (busy.length > 1) return;
@@ -816,6 +817,7 @@ const scenes = {
 function step() {
   if (pressed('KeyM')) { setMuted(!muted); hit.delete('KeyM'); }
   if (pressed('KeyV') && V3.can) { V3.on = !V3.on; if (!V3.on) V3.hide(); hit.delete('KeyV'); } // the flat picture is still there
+  STICKERS.update(STEP);
   if (CHOOSE.shown) { state.clock += STEP; idleCloth(STEP); CHOOSE.update(); } else scenes[scene].update(STEP); hit.clear(); ONLINE.tick(STEP); soundscape();
 }
 let last, acc = 0, ALPHA = 1; // ALPHA: how far the frame is between the last two steps
@@ -826,7 +828,7 @@ function tick() {
   ALPHA = acc / STEP; // draw between steps, so the view never judders
   drawFrame();
 }
-function drawFrame() { if (CHOOSE.shown) CHOOSE.draw(); else scenes[scene].draw(); }
+function drawFrame() { if (CHOOSE.shown) CHOOSE.draw(); else scenes[scene].draw(); STICKERS.draw(); }
 let gap = 1 / 60, seen = 0;
 function frame() { // a slow device loses the extras, never the kites or the strings
   const d = clock.now() - last; if ((d < 0.2 || V3.on) && document.hasFocus() && !(V3.on && V3.busy) && ++seen > 60) { // a covered window is slowed by the browser, not by the game
@@ -859,6 +861,7 @@ window.game = {
 <script src="view3d.js"></script>
 <script src="choose.js"></script>
 <script src="online.js"></script>
+<script src="stickers.js"></script>
 <script>
 'use strict';
 reset();
