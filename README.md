@@ -13,8 +13,10 @@ Built for **Winter Hacks** by WeMakeDevs and AWS Builder Center.
 ## Contents
 
 - [The game](#the-game)
+- [Tech stack](#tech-stack)
 - [How it uses AWS](#how-it-uses-aws)
 - [How two browsers share one sky](#how-two-browsers-share-one-sky)
+- [Coming next](#coming-next)
 - [Run it yourself](#run-it-yourself)
 - [What is in this repository](#what-is-in-this-repository)
 - [Credits and licences](#credits-and-licences)
@@ -38,6 +40,21 @@ Two strings saw against each other, and **the faster string cuts**. You can pull
 - **Online 1 vs 1:** get the next player who is waiting, or fly with a friend by link or 4-letter code.
 - **Six kites and four manjhas (threads):** each is good at something and pays for it somewhere else.
 - **Stickers:** eight kite-paper pictures you can send in an online match, such as "Aaja!" and "Shabash!". There is no chat box to misuse.
+
+## Tech stack
+
+| Part | Built with |
+|---|---|
+| **Game** | Plain JavaScript, HTML and CSS, with no framework and no build step |
+| **3D graphics** | three.js 0.186 on WebGL, with a flat Canvas 2D view for computers that cannot draw 3D |
+| **Sound** | Web Audio. The music, crowd and wind are all made in code |
+| **3D models** | Blender, with the models written as Python scripts |
+| **Online play** | WebSockets and our own rollback netcode |
+| **Match server** | Node.js 22 on AWS Lambda, behind an API Gateway WebSocket API |
+| **Data** | Amazon DynamoDB |
+| **Monitoring** | Amazon CloudWatch logs, metric filters, dashboard and alarm |
+| **Infrastructure as code** | AWS CloudFormation |
+| **Hosting and releases** | AWS Amplify Hosting, published from GitHub on every push to `main` |
 
 ## How it uses AWS
 
@@ -124,6 +141,16 @@ A kite fight is decided in moments, but messages take time to cross the internet
 Each message repeats the moves the other side has not confirmed yet, so a late or lost message repairs itself. Only players with the same version of the rules are paired.
 
 **One honest limit:** the rules run in the players' browsers, so a changed copy of the game could cheat. That is fine for a friendly match. A ranked mode would need to check results on the server.
+
+## Coming next
+
+These three are designed but **not in the game yet**. Each one builds on the match server that is already running.
+
+| Feature | What the player will see | AWS behind it |
+|---|---|---|
+| **Lost kites** | A stranger's kite, with their name on it, drifts past for you to catch | DynamoDB, with an atomic claim so only one player gets it |
+| **Live sky** | "Riya cut Aman. Kai po che!" appears as it happens | DynamoDB Streams, a second Lambda and API Gateway |
+| **Streak board** | The best win streaks | A DynamoDB index, with results checked from both players |
 
 ## Run it yourself
 
