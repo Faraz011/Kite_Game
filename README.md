@@ -138,6 +138,12 @@ sequenceDiagram
 
 **Monitoring adds no extra calls.** The function writes one structured log line when a match starts, ends or is left. CloudWatch metric filters turn those lines into numbers. The dashboard shows matches by kind, messages a minute, median and 95th percentile response time, and errors, and an alarm turns red if the function fails. Only people signed in to the AWS account can open it.
 
+![The CloudWatch dashboard: matches started, finished and left, server health, matches by kind and messages a minute](prototypes/patang-pench/evidence/aws-dashboard.jpg)
+
+Each number comes from lines like these in CloudWatch Logs:
+
+![CloudWatch Logs filtered to the lines written when a match starts](prototypes/patang-pench/evidence/aws-logs.jpg)
+
 **Solo play needs no server.** You can play a whole match against the three rivals with no connection at all.
 
 ## How two browsers share one sky
