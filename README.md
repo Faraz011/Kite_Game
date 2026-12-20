@@ -16,7 +16,6 @@ Built for **Winter Hacks** by WeMakeDevs and AWS Builder Center.
 - [Tech stack](#tech-stack)
 - [How it uses AWS](#how-it-uses-aws)
 - [How two browsers share one sky](#how-two-browsers-share-one-sky)
-- [Coming next](#coming-next)
 - [Run it yourself](#run-it-yourself)
 - [What is in this repository](#what-is-in-this-repository)
 - [Credits and licences](#credits-and-licences)
@@ -40,6 +39,9 @@ Two strings saw against each other, and **the faster string cuts**. You can pull
 - **Online 1 vs 1:** get the next player who is waiting, or fly with a friend by link or 4-letter code.
 - **Six kites and four manjhas (threads):** each is good at something and pays for it somewhere else.
 - **Stickers:** eight kite-paper pictures you can send in an online match, such as "Aaja!" and "Shabash!". There is no chat box to misuse.
+- **Lost kites:** a stranger's kite, with their name on it, drifts past for you to catch.
+- **Live sky:** "Riya cut Aman. Kai po che!" appears as it happens.
+- **Streak board:** the best win streaks, checked from both sides of each match.
 
 ## Tech stack
 
@@ -51,7 +53,7 @@ Two strings saw against each other, and **the faster string cuts**. You can pull
 | **3D models** | Blender, with the models written as Python scripts |
 | **Online play** | WebSockets and our own rollback netcode |
 | **Match server** | Node.js 22 on AWS Lambda, behind an API Gateway WebSocket API |
-| **Data** | Amazon DynamoDB |
+| **Data** | Amazon DynamoDB, with DynamoDB Streams and an index for streaks |
 | **Monitoring** | Amazon CloudWatch logs, metric filters, dashboard and alarm |
 | **Infrastructure as code** | AWS CloudFormation |
 | **Hosting and releases** | AWS Amplify Hosting, published from GitHub on every push to `main` |
@@ -63,11 +65,13 @@ The game is hosted on AWS Amplify. Online play runs on API Gateway, Lambda and D
 ```mermaid
 flowchart TB
   GH["GitHub, main branch"] -->|push| AMP["AWS Amplify Hosting"]
-  AMP -->|game files over HTTPS| P["Two players, each in a browser"]
+  AMP -->|game files over HTTPS| P["Players, each in a browser"]
   P <-->|WebSocket| API
   subgraph Stack["Match server: one CloudFormation stack"]
-    API["API Gateway, WebSocket API"] <-->|moves in, moves out| FN["AWS Lambda, Node.js 22"]
-    FN <-->|pair and look up| DB[("DynamoDB")]
+    API["API Gateway, WebSocket API"] <-->|moves in, moves out| FN["Match Lambda"]
+    FN <-->|"pairing, lost kites, results"| DB[("DynamoDB, with a streak index")]
+    DB -->|DynamoDB Streams| SKY["Live sky Lambda"]
+    SKY -->|news for every player| API
     FN -->|one line for each event| LOG["CloudWatch Logs"]
     LOG -->|metric filters| DASH["CloudWatch dashboard"]
   end
@@ -77,9 +81,11 @@ flowchart TB
 |---|---|---|
 | **AWS Amplify Hosting** | Serves the game over HTTPS and publishes every push to `main` | A merge is a release. [`amplify.yml`](amplify.yml) only copies files, because the game has no build step |
 | **API Gateway (WebSocket API)** | Keeps a live two-way connection to each player | The server can speak first, to say "your rival is here" or "they left", without the game asking again and again |
-| **AWS Lambda** | Pairs players and passes their moves on | It runs only when a message arrives, so no server sits idle between matches |
-| **Amazon DynamoDB** | Remembers who is waiting, whose code is whose and who flies against whom | Conditional writes make pairing safe when many players arrive at the same moment |
-| **AWS IAM** | Limits what the function may do | It can reach its own table, its own connections and its own log, and nothing else |
+| **AWS Lambda** | One function pairs players and passes their moves on. A second one announces each cut to the live sky | They run only when there is work, so no server sits idle between matches |
+| **Amazon DynamoDB** | Remembers who is waiting, who flies against whom, which kites are lost, and every result | Conditional writes keep pairing and catching fair when many players act at the same moment |
+| **DynamoDB Streams** | Hands each new result to the live sky function | The news goes out on its own, and a match never waits for it |
+| **DynamoDB index** | Keeps win streaks in order, longest first | The board is one short query, however many players there are |
+| **AWS IAM** | Limits what each function may do | Each can reach only the table, connections and log it needs |
 | **Amazon CloudWatch** | Counts matches, and graphs speed and errors on a private dashboard | The owner sees trouble without adding tracking to the game |
 | **AWS CloudFormation** | Creates all of the match server from one file | It can be rebuilt, reviewed and updated like any other code |
 
@@ -116,17 +122,23 @@ sequenceDiagram
 
 **Nobody is paired twice.** To take a waiting player, the function deletes their row with `ReturnValues: ALL_OLD`. DynamoDB gives that row to exactly one caller, so if two players reach for the same opponent, one gets the match and the other tries again. Waiting places and friend codes are written with `attribute_not_exists`, so no one can overwrite them.
 
+**A lost kite has one catcher.** When a string is cut, the kite is saved with its owner's name. Catching it uses the same trick as pairing: the row is claimed in one atomic step, so if two players grab the same kite, only one gets it.
+
+**The live sky never slows a fight.** The match function only saves the result. DynamoDB Streams passes it to a second Lambda, which tells the other players through API Gateway. If that part is slow or fails, the match goes on.
+
+**A streak needs two witnesses.** Both browsers report how a match ended, and a win counts only when the two reports agree. A DynamoDB index keeps the streaks sorted, so the board never reads the whole table.
+
 **The busy path avoids the database.** In a fight, each message needs to know one thing: who the other player is. A warm copy of the function keeps that in memory, so it reads DynamoDB once for a player and then only passes messages on.
 
-**Old data removes itself.** Waiting places, codes and connections carry a DynamoDB time to live of two hours. Logs are deleted after seven days.
+**Old data removes itself.** Waiting places, codes and connections carry a DynamoDB time to live of two hours, and lost kites drift away the same way. Logs are deleted after seven days.
 
-**It needs very few permissions.** The role allows four DynamoDB actions on one table, `execute-api:ManageConnections` on this API, and writing to one log group. It has no wildcard actions.
+**It needs very few permissions.** Each function may use only the DynamoDB actions it needs on one table, `execute-api:ManageConnections` on this API, and its own log group. There are no wildcard actions.
 
 **There is a ceiling on use.** The API is limited to 400 messages a second, enough for about 20 fights at once. This also limits what a stranger could cost us. Raising it is one line in the template.
 
 **Monitoring adds no extra calls.** The function writes one structured log line when a match starts, ends or is left. CloudWatch metric filters turn those lines into numbers. The dashboard shows matches by kind, messages a minute, median and 95th percentile response time, and errors, and an alarm turns red if the function fails. Only people signed in to the AWS account can open it.
 
-**Solo play needs no server.** The connection opens only when you choose an online match.
+**Solo play needs no server.** You can play a whole match against the three rivals with no connection at all.
 
 ## How two browsers share one sky
 
@@ -140,17 +152,7 @@ A kite fight is decided in moments, but messages take time to cross the internet
 
 Each message repeats the moves the other side has not confirmed yet, so a late or lost message repairs itself. Only players with the same version of the rules are paired.
 
-**One honest limit:** the rules run in the players' browsers, so a changed copy of the game could cheat. That is fine for a friendly match. A ranked mode would need to check results on the server.
-
-## Coming next
-
-These three are designed but **not in the game yet**. Each one builds on the match server that is already running.
-
-| Feature | What the player will see | AWS behind it |
-|---|---|---|
-| **Lost kites** | A stranger's kite, with their name on it, drifts past for you to catch | DynamoDB, with an atomic claim so only one player gets it |
-| **Live sky** | "Riya cut Aman. Kai po che!" appears as it happens | DynamoDB Streams, a second Lambda and API Gateway |
-| **Streak board** | The best win streaks | A DynamoDB index, with results checked from both players |
+**One honest limit:** the rules run in the players' browsers, so a changed copy of the game could cheat. That is fine for a friendly match. The streak board asks both players for the result, so one changed copy cannot claim a win by itself. A ranked mode would need to run the rules on the server.
 
 ## Run it yourself
 
